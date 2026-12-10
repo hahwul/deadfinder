@@ -102,11 +102,24 @@ describe Deadfinder::HttpClient do
         .should eq("/a?b=1")
     end
 
+    it "keeps an explicit empty query and omits the fragment" do
+      Deadfinder::HttpClient.request_path(URI.parse("http://example.com/a?#section"), default_test_options)
+        .should eq("/a?")
+    end
+
     it "uses an absolute URI when a proxy is configured for plain http" do
       options = default_test_options
       options.proxy = "http://127.0.0.1:8080"
       Deadfinder::HttpClient.request_path(URI.parse("http://example.com/a"), options)
         .should eq("http://example.com/a")
+    end
+
+    it "omits userinfo and fragments from a forward proxy request target" do
+      options = default_test_options
+      options.proxy = "http://127.0.0.1:8080"
+      uri = URI.parse("http://user:password@[::1]:8081?q=1#section")
+
+      Deadfinder::HttpClient.request_path(uri, options).should eq("http://[::1]:8081/?q=1")
     end
 
     it "keeps origin-form for https even behind a proxy (CONNECT tunnel)" do
@@ -223,6 +236,16 @@ describe Deadfinder::HttpClient do
       final.to_s.should eq("http://scheme.test/a")
     end
 
+    it "returns a redirect with an empty destination host as the final answer" do
+      WebMock.stub(:get, "http://bad-host.test/a")
+        .to_return(status: 302, headers: {"Location" => "http:///outside"})
+
+      response, _ = Deadfinder::HttpClient.fetch(
+        URI.parse("http://bad-host.test/a"), default_test_options, HTTP::Headers.new, 5)
+
+      response.status_code.should eq(302)
+    end
+
     it "returns a redirect without a Location as the final answer" do
       WebMock.stub(:get, "http://noloc.test/a").to_return(status: 300, body: "choices")
 
@@ -246,8 +269,8 @@ describe Deadfinder::HttpClient do
     it "keeps credentials on a same-origin redirect" do
       seen : String? = nil
       WebMock.stub(:get, "http://same.test/a")
-        .to_return(status: 302, headers: {"Location" => "http://same.test/b"})
-      WebMock.stub(:get, "http://same.test/b").to_return do |request|
+        .to_return(status: 302, headers: {"Location" => "http://SAME.test/b"})
+      WebMock.stub(:get, /^http:\/\/same\.test\/b$/i).to_return do |request|
         seen = request.headers["Authorization"]?
         HTTP::Client::Response.new(200, body: "")
       end

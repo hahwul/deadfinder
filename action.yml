@@ -141,10 +141,13 @@ runs:
     - name: Download deadfinder binary
       id: download
       shell: bash
+      env:
+        DF_VERSION: ${{ inputs.version }}
+        DF_ASSET: ${{ steps.platform.outputs.asset }}
       run: |
         set -e
-        version="${{ inputs.version }}"
-        asset="${{ steps.platform.outputs.asset }}"
+        version="${DF_VERSION}"
+        asset="${DF_ASSET}"
         workdir=$(mktemp -d "${RUNNER_TEMP}/deadfinder.XXXXXXXX")
         cd "${workdir}"
         if [ "${version}" = "latest" ]; then
@@ -221,7 +224,7 @@ runs:
         # status is that of its LAST command — so never end this script on one.
         fmt="${DF_OUTPUT_FORMAT:-json}"
         report="${DF_WORKDIR}/report"
-        args=( "${DF_COMMAND}" "${DF_TARGET}" -o "${report}" -f "${fmt}" )
+        args=( "${DF_COMMAND}" -o "${report}" -f "${fmt}" )
         [ -n "${DF_TIMEOUT}" ]     && args+=( --timeout="${DF_TIMEOUT}" )
         [ -n "${DF_CONCURRENCY}" ] && args+=( --concurrency="${DF_CONCURRENCY}" )
         [ "${DF_SILENT}" = "true" ]     && args+=( --silent )
@@ -259,6 +262,7 @@ runs:
         fi
 
         [ "${DF_FAIL_ON_DEAD}" = "true" ] && args+=( --fail-on-dead )
+        args+=( -- "${DF_TARGET}" )
 
         # `--fail-on-dead` makes deadfinder exit 2 when it finds something, and
         # under `set -e` that would abort the step right here — before the report
