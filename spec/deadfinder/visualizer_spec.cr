@@ -231,6 +231,20 @@ describe Deadfinder::Visualizer do
       end
     end
 
+    it "fills the whole bar when status proportions require rounding" do
+      statuses = {"200" => 1, "301" => 1, "404" => 1}
+      summary = Deadfinder::CoverageSummary.new(3, 1, 33.33, statuses)
+      data = Deadfinder::CoverageResult.new({} of String => Deadfinder::CoverageTarget, summary)
+      path = File.tempname("deadfinder-rounding", ".png")
+
+      Deadfinder::Visualizer.generate(data, path)
+
+      canvas = StumpyPNG.read(path)
+      canvas[250, 179].alpha.should eq UInt16::MAX
+    ensure
+      File.delete?(path) if path
+    end
+
     it "skips zero-height bars" do
       data = Deadfinder::CoverageResult.new(
         targets: {} of String => Deadfinder::CoverageTarget,

@@ -1005,6 +1005,8 @@ describe Deadfinder::RequestPermits do
     pool.size.should eq 7
     Deadfinder::Runner.permits(7).should be pool
     Deadfinder::Runner.permits(9).should_not be pool
+    minimum_pool = Deadfinder::Runner.permits(1)
+    Deadfinder::Runner.permits(0).should be minimum_pool
   end
 end
 

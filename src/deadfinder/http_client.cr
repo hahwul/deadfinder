@@ -33,7 +33,8 @@ module Deadfinder
     #                    405/501 "method not supported" pair, the CDNs and app
     #                    servers that answer HEAD with a 403/404/500 while GET is
     #                    fine, and bot-defense codes such as LinkedIn's 999) as
-    #                    well as any transport-level failure of the HEAD itself.
+    #                    well as any status judged dead by the scan policy or
+    #                    a HEAD failure after reaching the host.
     #                    A link is therefore never reported dead on the strength
     #                    of a HEAD alone — a GET always confirms it.
     #   head           — HEAD only. Cheapest, but takes the server's HEAD answer
@@ -57,7 +58,7 @@ module Deadfinder
     # (HEAD + GET on the first attempt, then one GET per retry). Any *other*
     # failure (a reset mid-response, a read timeout after the connection was
     # established) still earns a GET: those can be HEAD-specific.
-    UNREACHABLE_ERRORS = {Socket::ConnectError, Socket::Addrinfo::Error, IO::TimeoutError}
+    UNREACHABLE_ERRORS = {Socket::ConnectError, Socket::Addrinfo::Error}
 
     @@proxy_cache = {} of String => URI?
     @@proxy_cache_mutex = Mutex.new
@@ -217,10 +218,8 @@ module Deadfinder
     # Per-host minimum interval between requests (`--delay`). Keyed by host so a
     # slow or throttled host only ever delays the fibers that are talking to it.
     #
-    # Slots are reserved rather than measured after the fact: each caller claims
-    # the next free instant for its host and sleeps until then, so N fibers
-    # racing on one host end up spaced `delay` apart instead of all waking at
-    # once and firing together.
+    # A caller claims a slot only when it can start a request. Waiting callers
+    # check again after sleeping so they respect any newly applied Retry-After.
     class HostThrottle
       def initialize
         @next_slot = {} of String => MonotonicTime
@@ -229,28 +228,33 @@ module Deadfinder
       end
 
       def acquire(key : String, delay : Time::Span) : Nil
+        loop do
+          wait = reserve(key, delay)
+          return if wait.zero?
+          sleep wait
+        end
+      end
+
+      # Returns zero after claiming a slot, or the time until a slot may open.
+      def reserve(key : String, delay : Time::Span) : Time::Span
         # Fast path for the default configuration: with no `--delay` and no
         # `Retry-After` ever collected there is nothing to coordinate, so a run
         # does not pay a lock per request. `@penalized` is only ever flipped on,
         # and a stale `true` merely routes through the (correct) slow path.
-        return if delay <= Time::Span.zero && !@penalized
+        return Time::Span.zero if delay <= Time::Span.zero && !@penalized
 
-        wait = @mutex.synchronize do
+        @mutex.synchronize do
           now = HttpClient.monotonic_now
           slot = @next_slot[key]?
-          if slot.nil? || slot <= now
-            # Claiming a slot is what spaces requests out; with no delay there
-            # is nothing to claim, and the entry is left alone so the map does
-            # not grow one key per host for nothing.
-            @next_slot[key] = now + delay if delay > Time::Span.zero
-            Time::Span.zero
-          else
-            @next_slot[key] = slot + delay
-            slot - now
-          end
-        end
+          return slot - now if slot && slot > now
 
-        sleep wait if wait > Time::Span.zero
+          if delay > Time::Span.zero
+            @next_slot[key] = now + delay
+          else
+            @next_slot.delete(key)
+          end
+          Time::Span.zero
+        end
       end
 
       # Pushes a host's next free slot out by `span`, so a `Retry-After` earned
@@ -295,7 +299,8 @@ module Deadfinder
     # Origin identity used for both throttling and pooling: two URLs share a
     # connection only when scheme, host and effective port all match.
     def self.origin_key(uri : URI) : String
-      "#{uri.scheme}://#{uri.host}:#{effective_port(uri)}"
+      port = uri.port || (uri.scheme == "https" ? 443 : 80)
+      "#{uri.scheme}://#{uri.host.try(&.downcase)}:#{port}"
     end
 
     # Parses a `Retry-After` header in either of its two RFC 9110 forms —
@@ -448,16 +453,14 @@ module Deadfinder
     # Request-line target for `uri`: an absolute URI when talking plain HTTP to
     # a forward proxy, an origin-form path otherwise.
     def self.request_path(uri : URI, options : Options) : String
-      target = if proxy_configured?(options) && uri.scheme == "http"
-                 uri.to_s
-               else
-                 path = uri.path.presence || "/"
-                 if q = uri.query.presence
-                   "#{path}?#{q}"
-                 else
-                   path
-                 end
-               end
+      target = String.build do |io|
+        if proxy_configured?(options) && uri.scheme == "http"
+          io << "http://" << uri.host
+          io << ':' << uri.port if uri.port
+        end
+        io << (uri.path.presence || "/")
+        io << '?' << uri.query if uri.query
+      end
       # Crystal 1.22+ rejects a request target holding raw non-ASCII or control
       # bytes (a link to `/한글.html` was never checked), so percent-encode them
       # the way a browser does. `%XX` escapes and reserved characters stay as-is.
@@ -490,14 +493,18 @@ module Deadfinder
           # The host was never reached, so there is nothing a GET could add and
           # a great deal of time it could waste. Propagate; the caller's retry
           # loop already re-attempts with GET (see `force_get`).
-          raise ex if UNREACHABLE_ERRORS.includes?(ex.class)
+          # Crystal also uses IO::TimeoutError for both connect and read
+          # timeouts. Its socket backends identify connect timeouts by name.
+          raise ex if UNREACHABLE_ERRORS.includes?(ex.class) ||
+                      (ex.is_a?(IO::TimeoutError) && ex.message.try(&.downcase) == "connect timed out")
           # Anything else told us nothing about the *link*, only about HEAD, so
           # this is not yet a failure to report.
           Deadfinder::Logger.debug "HEAD failed for #{uri} (#{ex.message}); confirming with GET"
           nil
         end
 
-        if head_response && head_response.status_code < HEAD_UNTRUSTED_STATUS
+        if head_response && head_response.status_code < HEAD_UNTRUSTED_STATUS &&
+           !options.dead_status?(head_response.status_code)
           head_response
         else
           fetch(uri, options, headers, 0, "GET").first
@@ -539,7 +546,7 @@ module Deadfinder
           return {response, current}
         end
         return {response, current} unless next_uri.scheme == "http" || next_uri.scheme == "https"
-        return {response, current} unless next_uri.host
+        return {response, current} unless next_uri.host.presence
 
         # Stop on a redirect loop rather than burning every remaining hop.
         seen << current.to_s
@@ -552,24 +559,40 @@ module Deadfinder
       end
     end
 
-    # Issues exactly one request, borrowing a pooled connection when the current
-    # configuration allows it and always leaving the pool in a consistent state:
-    # a client whose request raised is discarded, never handed to another fiber.
+    # Claims the host slot with a permit in hand so busy connections cannot
+    # bunch up scheduled requests. Releases the permit before any throttle wait.
     private def self.request_once(uri : URI, options : Options,
                                   headers : HTTP::Headers, method : String) : HTTP::Client::Response
-      # Space requests to this host per `--delay` before a connection is even
-      # borrowed, so a queued fiber does not sit on a pooled client while it
-      # waits out its slot.
       key = origin_key(uri)
-      @@throttle.acquire(key, options.delay.milliseconds)
+      delay = options.delay.milliseconds
+      permits = Runner.permits(options.concurrency)
 
+      loop do
+        wait = permits.acquire do
+          remaining = @@throttle.reserve(key, delay)
+          next remaining unless remaining.zero?
+
+          response = execute_request(uri, options, headers, method, key)
+          if response.status_code.in?(429, 503) && (retry_after = parse_retry_after(response.headers["Retry-After"]?))
+            @@throttle.penalize(key, Math.min(retry_after, options.timeout.seconds))
+          end
+          return response
+        end
+        sleep wait
+      end
+    end
+
+    private def self.execute_request(uri : URI, options : Options, headers : HTTP::Headers,
+                                     method : String, origin : String) : HTTP::Client::Response
       # Only plain direct connections are pooled. With a proxy configured the
       # HTTPS path builds a client on top of a hand-rolled CONNECT tunnel whose
       # lifecycle this pool does not model, and the HTTP path aims every client
       # at the proxy rather than at the origin the pool is keyed by — so both
       # are left to the old create-and-close behaviour. Correctness over
       # coverage.
-      pool_key = proxy_configured?(options) ? nil : pool_key(uri, options)
+      # Include the connection settings so a differently configured scan
+      # cannot borrow a client with the wrong timeouts or TLS verification.
+      pool_key = proxy_configured?(options) ? nil : "#{origin}|t=#{options.timeout}|k=#{options.insecure}"
 
       client = pool_key.try { |k| @@pool.checkout(k) } || create(uri, options)
 
@@ -592,13 +615,6 @@ module Deadfinder
       end
 
       response
-    end
-
-    # Pool identity: the origin, plus every option that changes how the
-    # connection itself is built. A client created under one timeout/TLS
-    # configuration must never be reused under another.
-    private def self.pool_key(uri : URI, options : Options) : String
-      "#{origin_key(uri)}|t=#{options.timeout}|k=#{options.insecure}"
     end
 
     private def self.close_quietly(client : HTTP::Client) : Nil
@@ -627,8 +643,8 @@ module Deadfinder
     end
 
     private def self.strip_cross_origin_headers(headers : HTTP::Headers, from : URI, to : URI) : HTTP::Headers
-      return headers if same_origin?(from, to)
       return headers unless CROSS_ORIGIN_SENSITIVE_HEADERS.any? { |name| headers.has_key?(name) }
+      return headers if origin_key(from) == origin_key(to)
 
       # Build a fresh instance rather than duplicating: HTTP::Headers is a
       # struct wrapping a Hash, so `dup` would share that Hash and deleting
@@ -639,14 +655,6 @@ module Deadfinder
         values.each { |value| stripped.add(name, value) }
       end
       stripped
-    end
-
-    private def self.same_origin?(a : URI, b : URI) : Bool
-      a.scheme == b.scheme && a.host == b.host && effective_port(a) == effective_port(b)
-    end
-
-    private def self.effective_port(uri : URI) : Int32
-      uri.port || (uri.scheme == "https" ? 443 : 80)
     end
 
     private def self.create_direct(host : String, port : Int32?, use_ssl : Bool, options : Options) : HTTP::Client

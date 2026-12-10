@@ -364,17 +364,16 @@ module Deadfinder
 
       # Namespace-agnostic extraction via local-name(): handles the standard
       # 0.9 namespace, the legacy Google 0.84 namespace, and namespace-free
-      # documents uniformly. Page URLs are scoped under <url> and child
-      # sitemaps under <sitemap> so a sitemap-index's <sitemap><loc> entries are
-      # NOT mis-collected as page targets (which previously double-fetched them).
-      url_locs = doc.xpath_nodes("//*[local-name()='url']/*[local-name()='loc']")
+      # documents uniformly. Require each <loc> to match its parent's namespace
+      # so extension elements such as <image:loc> cannot become page targets.
+      url_locs = doc.xpath_nodes("//*[local-name()='url']/*[local-name()='loc' and namespace-uri()=namespace-uri(..)]")
       url_locs.each do |node|
         collect_sitemap_url(collector, node.text, base, sitemap_url)
       end
 
       # Check for sitemap index (recursive sitemaps)
       sitemap_locs = [] of String
-      doc.xpath_nodes("//*[local-name()='sitemap']/*[local-name()='loc']").each do |node|
+      doc.xpath_nodes("//*[local-name()='sitemap']/*[local-name()='loc' and namespace-uri()=namespace-uri(..)]").each do |node|
         text = node.text.strip
         sitemap_locs << text unless text.empty?
       end
@@ -386,7 +385,7 @@ module Deadfinder
       # urlset whose pages were all collected from an earlier sitemap adds
       # nothing either, and `//loc` then picked up its <image:loc> entries.
       if url_locs.empty? && sitemap_locs.empty?
-        top_locs = doc.xpath_nodes("//*[local-name()='loc']")
+        top_locs = doc.xpath_nodes("/*[local-name()='loc'] | /*/*[local-name()='loc' and namespace-uri()=namespace-uri(..)]")
         top_locs.each do |node|
           collect_sitemap_url(collector, node.text, base, sitemap_url)
         end

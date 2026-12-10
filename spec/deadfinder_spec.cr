@@ -923,6 +923,27 @@ describe Deadfinder do
       Deadfinder.dead_targets.should be_empty
     end
 
+    it "ignores extension locations both inside and outside a URL entry" do
+      site = "http://sm-extensions.test"
+      image_ns = "http://www.google.com/schemas/sitemap-image/1.1"
+      WebMock.stub(:get, "#{site}/sitemap.xml").to_return(body: <<-XML)
+        <urlset xmlns:image="#{image_ns}">
+          <url><image:loc>#{site}/direct.png</image:loc></url>
+          <image:image><image:loc>#{site}/nested.png</image:loc></image:image>
+        </urlset>
+        XML
+      images = 0
+      WebMock.stub(:get, /^http:\/\/sm-extensions\.test\/.*\.png$/).to_return do
+        images += 1
+        HTTP::Client::Response.new(200, "")
+      end
+
+      Deadfinder.run_sitemap("#{site}/sitemap.xml", default_test_options)
+
+      images.should eq 0
+      Deadfinder.dead_targets.should be_empty
+    end
+
     it "still accepts <loc> entries that have no <url> wrapper" do
       # Neither a urlset nor an index by its root, but it lists pages, so it is
       # scanned rather than written off as "not a sitemap".

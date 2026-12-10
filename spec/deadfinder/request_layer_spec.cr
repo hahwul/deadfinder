@@ -127,6 +127,11 @@ describe "request layer" do
           .should eq Deadfinder::HttpClient.origin_key(URI.parse("https://example.com:443/b"))
       end
 
+      it "shares origin keys between case variants of a host and scheme" do
+        Deadfinder::HttpClient.origin_key(URI.parse("HTTPS://EXAMPLE.com/a"))
+          .should eq Deadfinder::HttpClient.origin_key(URI.parse("https://example.com/b"))
+      end
+
       it "separates hosts, ports and schemes" do
         a = Deadfinder::HttpClient.origin_key(URI.parse("http://example.com/"))
         b = Deadfinder::HttpClient.origin_key(URI.parse("http://example.com:8080/"))
@@ -154,6 +159,60 @@ describe "request layer" do
         options = default_test_options
         Deadfinder::HttpClient.check(URI.parse("http://example.com/nohead"), options, HTTP::Headers.new)
           .status_code.should eq 200
+      end
+
+      it "confirms a HEAD status marked dead by a custom policy" do
+        WebMock.stub(:head, "http://example.com/empty").to_return(status: 204)
+        WebMock.stub(:get, "http://example.com/empty").to_return(status: 200)
+        options = default_test_options
+        options.dead_status = "204"
+
+        Deadfinder::HttpClient.check(URI.parse("http://example.com/empty"), options, HTTP::Headers.new)
+          .status_code.should eq 200
+      end
+
+      it "confirms a HEAD redirect when redirects count as findings" do
+        WebMock.stub(:head, "http://example.com/head-moved").to_return(status: 302)
+        WebMock.stub(:get, "http://example.com/head-moved").to_return(status: 200)
+        options = default_test_options
+        options.include30x = true
+
+        Deadfinder::HttpClient.check(URI.parse("http://example.com/head-moved"), options, HTTP::Headers.new)
+          .status_code.should eq 200
+      end
+
+      it "confirms a HEAD read timeout with a GET" do
+        WebMock.stub(:head, "http://example.com/slow-head").to_return do
+          raise IO::TimeoutError.new("Read timed out")
+        end
+        WebMock.stub(:get, "http://example.com/slow-head").to_return(status: 200)
+
+        Deadfinder::HttpClient.check(URI.parse("http://example.com/slow-head"), default_test_options, HTTP::Headers.new)
+          .status_code.should eq 200
+      end
+
+      it "propagates a HEAD connect timeout without a GET" do
+        WebMock.stub(:head, "http://example.com/slow-connect").to_return do
+          raise IO::TimeoutError.new("Connect timed out")
+        end
+        WebMock.stub(:get, "http://example.com/slow-connect").to_return(status: 200)
+
+        expect_raises(IO::TimeoutError, "Connect timed out") do
+          Deadfinder::HttpClient.check(URI.parse("http://example.com/slow-connect"), default_test_options, HTTP::Headers.new)
+        end
+      end
+
+      it "observes the retry delay on a HEAD before sending its confirming GET" do
+        url = "http://example.com/rate-limited-head"
+        WebMock.stub(:head, url).to_return(status: 429, headers: {"Retry-After" => "1"})
+        WebMock.stub(:get, url).to_return(status: 200)
+
+        elapsed = Time.measure do
+          Deadfinder::HttpClient.check(URI.parse(url), default_test_options, HTTP::Headers.new)
+            .status_code.should eq 200
+        end
+
+        elapsed.should be >= 1.second
       end
 
       it "confirms a 501 with a GET" do
@@ -317,6 +376,20 @@ describe "request layer" do
     end
 
     describe Deadfinder::HttpClient::HostThrottle do
+      it "extends the wait for a request already queued when a penalty arrives" do
+        throttle = Deadfinder::HttpClient::HostThrottle.new
+        throttle.acquire("h", 40.milliseconds)
+        elapsed = Channel(Time::Span).new
+        spawn do
+          elapsed.send(Time.measure { throttle.acquire("h", 40.milliseconds) })
+        end
+        Fiber.yield
+
+        throttle.penalize("h", 120.milliseconds)
+
+        elapsed.receive.should be >= 120.milliseconds
+      end
+
       it "does not wait when no delay is configured" do
         throttle = Deadfinder::HttpClient::HostThrottle.new
         started = Time.measure do
@@ -367,6 +440,32 @@ describe "request layer" do
   end
 
   describe "retrying transient failures" do
+    it "accepts the largest retry count for a successful request" do
+      target = "http://retry-max.test/"
+      WebMock.stub(:get, target).to_return(body: "<html></html>")
+      options = default_test_options
+      options.retries = Int32::MAX
+
+      Deadfinder.run_url(target, options)
+
+      Deadfinder.dead_targets.should be_empty
+    end
+
+    it "throttles the origin after a final response with Retry-After" do
+      target = URI.parse("http://retry-final.test/")
+      WebMock.stub(:get, target.to_s).to_return(status: 503, headers: {"Retry-After" => "60"})
+      options = default_test_options
+      options.timeout = 2
+
+      Deadfinder.run_url(target.to_s, options)
+
+      Deadfinder.dead_targets[target.to_s].should eq "503"
+      key = Deadfinder::HttpClient.origin_key(target)
+      wait = Deadfinder::HttpClient.throttle.reserve(key, Time::Span.zero)
+      wait.should be > Time::Span.zero
+      wait.should be <= 2.seconds
+    end
+
     it "retries a 5xx and caches the eventual success, not the transient failure" do
       target = "http://example.com"
       html = %(<html><body><a href="http://example.com/flaky">F</a></body></html>)
@@ -823,6 +922,34 @@ describe "request layer" do
   end
 
   describe "--delay" do
+    it "leaves the global request permit free while an origin is throttled" do
+      slow = URI.parse("http://slow-origin.test/")
+      fast = URI.parse("http://fast-origin.test/")
+      started = [] of URI
+      {slow, fast}.each do |uri|
+        WebMock.stub(:get, uri.to_s).to_return do
+          started << uri
+          HTTP::Client::Response.new(200, "")
+        end
+      end
+      options = default_test_options
+      options.concurrency = 1
+      Deadfinder::HttpClient.throttle.penalize(Deadfinder::HttpClient.origin_key(slow), 100.milliseconds)
+      done = Channel(Nil).new
+      runner = Deadfinder::Runner.new
+      spawn do
+        runner.fetch_document(slow, options, HTTP::Headers.new)
+      ensure
+        done.send(nil)
+      end
+      Fiber.yield
+
+      runner.fetch_document(fast, options, HTTP::Headers.new)
+      done.receive
+
+      started.should eq [fast, slow]
+    end
+
     it "spaces requests to one host without stalling another" do
       target = "http://example.com"
       html = <<-HTML

@@ -130,6 +130,7 @@ module Deadfinder
     # instance — every target has to draw from the same pool for the cap to mean
     # anything.
     def self.permits(size : Int32) : RequestPermits
+      size = Math.max(size, 1)
       @@shared_mutex.synchronize do
         permits = @@permits
         return permits if permits.size == size
@@ -442,22 +443,21 @@ module Deadfinder
     # jitter (see `retry_delay`); a definitive answer such as a 404 returns on
     # the first attempt.
     #
-    # A permit is held for the request and released before the backoff sleep:
+    # The HTTP client releases its request permit before the backoff sleep:
     # holding one while waiting would let a handful of retrying fibers idle the
     # entire `-c` budget and stall every other link in the run.
     private def with_retries(url : String, options : Options,
                              & : -> {HTTP::Client::Response, URI}) : {HTTP::Client::Response, URI}
-      attempts = options.retries < 0 ? 1 : options.retries + 1
-      attempt = 1
+      attempts = Math.max(options.retries, 0).to_i64 + 1
+      attempt = 1_i64
 
       loop do
         status = ERROR_STATUS
         retry_after : Time::Span? = nil
-        response_uri : URI? = nil
 
         begin
-          result = Runner.permits(options.concurrency).acquire { yield }
-          response, response_uri = result
+          result = yield
+          response = result.first
           status = response.status_code
           return result if attempt >= attempts || !transient?(status)
           # `Retry-After` is only meaningful on the statuses that define it;
@@ -481,13 +481,6 @@ module Deadfinder
         end
 
         wait = retry_delay(attempt, retry_after, options)
-        # Hold the whole host back, not just this fiber: every other worker
-        # queued on the same origin would otherwise walk straight into the same
-        # 429 before this one has finished waiting it out. A redirected document
-        # may have received the header from a different origin.
-        if retry_after && response_uri
-          HttpClient.throttle.penalize(HttpClient.origin_key(response_uri), wait)
-        end
         Deadfinder::Logger.debug "Retrying #{url} in #{wait.total_milliseconds.round}ms (attempt #{attempt + 1}/#{attempts}, last status #{status})"
         sleep wait
 
@@ -506,7 +499,7 @@ module Deadfinder
     # Exponential backoff with +/-`RETRY_JITTER` jitter, raised to the server's
     # `Retry-After` when it asked for longer. Bounded by `--timeout` so a
     # hostile (or absurd) `Retry-After: 86400` cannot park the run for a day.
-    private def retry_delay(attempt : Int32, retry_after : Time::Span?, options : Options) : Time::Span
+    private def retry_delay(attempt : Int64, retry_after : Time::Span?, options : Options) : Time::Span
       backoff = RETRY_BASE_DELAY * (1 << Math.min(attempt - 1, 16))
       jitter = 1.0 + (Random.rand * 2.0 - 1.0) * RETRY_JITTER
       wait = backoff * jitter
@@ -792,11 +785,7 @@ module Deadfinder
     private def fetch_anchor_ids(url : String, options : Options) : Tuple(Set(String)?, Bool)
       uri = URI.parse(url)
       headers = HttpClient.build_headers(options.worker_headers, options.user_agent)
-      # Counts against the global in-flight budget like any other request;
-      # without this `--check-anchors` would quietly exceed `-c`.
-      response, _ = Runner.permits(options.concurrency).acquire do
-        HttpClient.fetch(uri, options, headers)
-      end
+      response, _ = HttpClient.fetch(uri, options, headers)
       status = response.status_code
       return {nil, status != 429 && status < 500} unless response.status.success?
 
