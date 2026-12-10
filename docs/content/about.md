@@ -3,19 +3,19 @@ title = "About"
 description = "About DeadFinder"
 +++
 
-DeadFinder detects broken links — 4xx, 5xx, optionally 3xx — on any page, URL list, or sitemap. It's built for automation: one static binary, machine-readable output, and a GitHub Action wrapper so CI pipelines can gate on link health.
+DeadFinder is a command-line tool that finds broken links on web pages. You can scan one page, a list of URLs, or a sitemap. The GitHub Action lets you run the same scan in CI and pass the report to later workflow steps.
 
 ## Status
 
-- **Current line**: 2.x, Crystal rewrite.
-- **Legacy**: 1.x, original Ruby gem — frozen except for bug fixes on the [`legacy/v1`](https://github.com/hahwul/deadfinder/tree/legacy/v1) branch.
+- The current 2.x releases are written in Crystal.
+- The 1.x Ruby gem receives bug fixes on the [`legacy/v1`](https://github.com/hahwul/deadfinder/tree/legacy/v1) branch.
 
 ## Source
 
-- Repository: [github.com/hahwul/deadfinder](https://github.com/hahwul/deadfinder)
-- License: MIT
-- Maintainer: [HAHWUL](https://www.hahwul.com)
+- [Source repository](https://github.com/hahwul/deadfinder)
+- [MIT license](https://github.com/hahwul/deadfinder/blob/main/LICENSE)
+- Maintained by [HAHWUL](https://www.hahwul.com)
 
 ## Reporting issues
 
-Please use the [GitHub issue tracker](https://github.com/hahwul/deadfinder/issues). Security-sensitive reports go through the [GitHub security page](https://github.com/hahwul/deadfinder/security).
+Report bugs in the [GitHub issue tracker](https://github.com/hahwul/deadfinder/issues). Report vulnerabilities privately through the [GitHub security page](https://github.com/hahwul/deadfinder/security).

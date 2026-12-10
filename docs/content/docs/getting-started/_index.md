@@ -5,7 +5,5 @@ weight = 1
 sort_by = "weight"
 +++
 
-Two steps:
-
-1. [Install](/docs/getting-started/installation/) the binary.
+1. [Install DeadFinder](/docs/getting-started/installation/).
 2. [Run your first scan](/docs/getting-started/quickstart/).

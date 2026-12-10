@@ -5,8 +5,6 @@ weight = 2
 sort_by = "weight"
 +++
 
-DeadFinder is a single CLI with four scan subcommands and a handful of global flags.
-
-- [Subcommands](/docs/usage/subcommands/) — `url`, `file`, `pipe`, `sitemap`, plus `completion` and `version`.
-- [Output formats](/docs/usage/output-formats/) — JSON / YAML / TOML / CSV / SARIF, coverage, PNG visualization.
-- [Filtering](/docs/usage/filtering/) — `--match` / `--ignore` regex, `--include30x`, `--limit`.
+- Choose a command for a web page, URL list, or sitemap. [Subcommands](/docs/usage/subcommands/)
+- Save a report, add coverage statistics, or create a chart. [Output formats](/docs/usage/output-formats/)
+- Choose which links to check and how to handle redirects. [Filtering](/docs/usage/filtering/)

@@ -1,30 +1,30 @@
 +++
 title = "GitHub Action"
-description = "hahwul/deadfinder composite action — inputs, outputs, examples."
+description = "Run DeadFinder in GitHub Actions and use the scan report in later steps."
 weight = 1
 +++
 
-`hahwul/deadfinder` is a composite action that downloads the matching release binary, verifies its sha256, and executes the scan. Runs on Linux (x86_64/aarch64) and macOS (arm64). Intel macOS runners (`macos-13`) are not supported — use `macos-latest`.
+The `hahwul/deadfinder` composite action runs on Linux (x86_64 and ARM64) and Apple Silicon macOS runners such as `macos-latest`. It downloads the DeadFinder binary for the runner, verifies the SHA-256 checksum, and runs the scan.
 
 ## Pin a version
 
-Always pin a released ref. `@latest` is **not** a valid Actions ref (GitHub has no auto-resolver for it).
+Use a release tag in `uses`. The `@v2` tag follows 2.x releases. A specific release tag pins the action itself.
 
 ```yaml
-- uses: hahwul/deadfinder@v2       # tracks latest 2.x — gets bug-fix patches automatically
+- uses: hahwul/deadfinder@v2
 # or
-- uses: hahwul/deadfinder@2.1.0    # exact pin — fully reproducible
+- uses: hahwul/deadfinder@2.1.0
 ```
 
-The `version` input can override the binary independently of the action ref:
+The action downloads the latest DeadFinder binary by default. Set `version` to pin the binary separately.
 
 ```yaml
 - uses: hahwul/deadfinder@v2
   with:
-    version: "2.1.0"   # download binary from this release tag
+    version: "2.1.0"
 ```
 
-## Full example
+## Scan a sitemap
 
 ```yaml
 steps:
@@ -34,69 +34,59 @@ steps:
     with:
       command: sitemap
       target: https://www.example.com/sitemap.xml
-      # Optional:
-      # timeout: 10
-      # concurrency: 50
-      # include30x: false
-      # headers: "X-API-Key: secret"
-      # worker_headers: "User-Agent: Deadfinder Bot"
-      # user_agent: "MyBot/1.0"
-      # proxy: "http://localhost:8080"
-      # proxy_auth: "user:pass"
-      # insecure: false
-      # match: "^https://example\\.com/"
-      # ignore: "\\.png$"
-      # limit: 0
-      # output_format: json
-      # coverage: true
-      # visualize: report.png
-      # silent: false
-      # verbose: false
 
-  - name: Handle results
-    run: echo '${{ steps.scan.outputs.output }}' | jq '.'
+  - name: Print the JSON report
+    env:
+      SCAN_REPORT: ${{ steps.scan.outputs.output }}
+    run: printf '%s\n' "$SCAN_REPORT" | jq '.'
 ```
 
 ## Inputs
 
 | Input | Required | Default | Notes |
 |---|---|---|---|
-| `command` | ✓ | — | `url` / `file` / `sitemap` (`pipe` is not usable here — the action always passes `target` as an argument) |
+| `command` | ✓ | — | `url`, `file`, or `sitemap`. The action passes `target` as a command-line argument. |
 | `target` | ✓ | — | URL, file path, or sitemap URL |
-| `version` | | `latest` | Release tag; `latest` resolves to most recent release |
-| `timeout` | | `10` | seconds |
-| `concurrency` | | `50` | workers |
-| `silent` | | `false` | string `"true"` to enable |
-| `verbose` | | `false` | |
-| `include30x` | | `false` | |
-| `headers` | | `""` | comma-separated `"Key: Value"` pairs |
-| `worker_headers` | | `""` | headers for link-check requests |
-| `user_agent` | | `""` | overrides default UA |
+| `version` | | `latest` | Release tag for the DeadFinder binary |
+| `timeout` | | `10` | Request timeout in seconds |
+| `concurrency` | | `50` | Maximum number of HTTP requests in progress at once |
+| `silent` | | `false` | Suppress scan logs |
+| `verbose` | | `false` | Log every checked link |
+| `include30x` | | `false` | Report 3xx responses as broken links |
+| `headers` | | `""` | Comma-separated `"Key: Value"` pairs for the initial fetch |
+| `worker_headers` | | `""` | Comma-separated `"Key: Value"` pairs for link checks |
+| `user_agent` | | `""` | Override the default User-Agent |
 | `proxy` | | `""` | HTTP/HTTPS proxy URL |
 | `proxy_auth` | | `""` | `user:pass` |
-| `insecure` | | `false` | skip TLS certificate verification |
-| `match` | | `""` | regex |
-| `ignore` | | `""` | regex |
-| `limit` | | `""` | cap the input URL count; empty or `0` means no limit |
-| `output_format` | | `json` | `json` / `yaml` / `toml` / `csv` / `sarif` |
-| `coverage` | | `false` | |
-| `visualize` | | `""` | file path (implies coverage) |
+| `insecure` | | `false` | Skip TLS certificate verification |
+| `match` | | `""` | Check only links that match this regular expression |
+| `ignore` | | `""` | Skip links that match this regular expression |
+| `limit` | | `""` | Maximum number of input URLs to scan. Leave empty or set to `0` for no limit. |
+| `output_format` | | `json` | `json`, `yaml`, `toml`, `csv`, or `sarif` |
+| `coverage` | | `false` | Include per-target coverage statistics |
+| `visualize` | | `""` | Path for the PNG chart. Also enables coverage. |
 
 ## Outputs
 
 | Output | Shape |
 |---|---|
-| `output` | The scan result, serialized with `output_format`. `json` (the default) is compacted onto one line; every other format is passed through verbatim, newlines included. |
+| `output` | The scan report in the selected `output_format`. JSON is returned on one line. The other formats can span multiple lines. |
 
-The JSON maps each scanned target to its list of dead links (with `coverage: true`, the map moves under a `dead_links` key and a `coverage` section is added). For example, fail the job when any dead link was found:
+The JSON report maps each target URL to its broken links. When the report includes coverage statistics, that map appears under `dead_links`. A `dead_targets` entry lists scan targets that were themselves broken or unreachable. To fail the job when any of these findings are present, add the following step after the scan.
 
 ```yaml
-- name: Fail on dead links
-  run: echo '${{ steps.scan.outputs.output }}' | jq -e 'all(.[]; length == 0)'
+- name: Fail on dead links or targets
+  env:
+    SCAN_REPORT: ${{ steps.scan.outputs.output }}
+  run: |
+    printf '%s\n' "$SCAN_REPORT" | jq -e '
+      ((.dead_targets // {}) | length == 0) and
+      ((.dead_links // del(.dead_targets, .coverage)) | all(.[]; length == 0))
+    '
 ```
 
 ## Migrating from v1
 
-The v1 action was Docker-based and bundled the Ruby gem. v2 is a composite action that downloads the Crystal binary directly. All v1 inputs are preserved. `worker_headers` was previously undeclared but wired through args — it's now a formal input. `version`, `insecure`, `limit` and `output_format` are new. No inputs were renamed or removed.
+The v1 action runs the Ruby gem in Docker. The v2 action downloads the Crystal binary and runs it directly on the runner. Existing inputs still work, including `worker_headers`, which v2 declares explicitly. The v2 action also adds `version`, `insecure`, `limit`, and `output_format`.
 
-Pin to `@1.10.0` to keep the v1 behavior; use `@v2` (or pin a specific 2.x tag like `@2.1.0`) for v2.
+Use `@1.10.0` to stay on v1. To migrate, update `uses` to `@v2` or a specific 2.x release tag.

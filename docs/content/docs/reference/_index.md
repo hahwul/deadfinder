@@ -5,4 +5,4 @@ weight = 4
 sort_by = "weight"
 +++
 
-- [CLI flags](/docs/reference/cli-flags/) — every option accepted by `deadfinder`.
+Look up the available options, their defaults, and the exit codes. [CLI flags](/docs/reference/cli-flags/)

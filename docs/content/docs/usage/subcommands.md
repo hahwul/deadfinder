@@ -1,12 +1,12 @@
 +++
 title = "Subcommands"
-description = "url / file / pipe / sitemap / completion / version"
+description = "Scan a web page, URL list, or sitemap, or generate shell completions."
 weight = 1
 +++
 
 ## `url <URL>`
 
-Scan a single page. Extract links from the HTML and check each one.
+Check the links in the HTML of a single page.
 
 ```bash
 deadfinder url https://www.example.com
@@ -14,17 +14,17 @@ deadfinder url https://www.example.com
 
 ## `file <FILE>`
 
-Read newline-separated URLs from a file and scan each one. Each URL is scanned independently; results are keyed by the source URL. Pass `-` as the filename to read from STDIN.
+Read one URL per line from a file. The report groups broken links by the page where they were found. Pass `-` as the filename to read from standard input.
 
 ```bash
 deadfinder file urls.txt
 ```
 
-Blank lines and `#` comments are skipped, and duplicates are dropped.
+DeadFinder skips blank lines, lines starting with `#`, and duplicate URLs.
 
 ## `pipe`
 
-Read URLs from STDIN (one per line). Useful in shell pipelines.
+Read one URL per line from standard input. For example, filter and sort a list before passing it to DeadFinder.
 
 ```bash
 grep '^https://' access.log | sort -u | deadfinder pipe
@@ -32,7 +32,7 @@ grep '^https://' access.log | sort -u | deadfinder pipe
 
 ## `sitemap <SITEMAP-URL>`
 
-Parse an XML sitemap, follow sitemap indexes recursively, and scan every `<loc>`.
+Scan the pages listed in an XML sitemap. For a sitemap index, DeadFinder follows the listed sitemaps and any nested indexes.
 
 ```bash
 deadfinder sitemap https://www.example.com/sitemap.xml
@@ -40,7 +40,7 @@ deadfinder sitemap https://www.example.com/sitemap.xml
 
 ## `completion <SHELL>`
 
-Emit shell completion for bash, zsh, or fish.
+Generate a completion script for Bash, Zsh, or Fish.
 
 ```bash
 # Bash
