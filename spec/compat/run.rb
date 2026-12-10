@@ -20,6 +20,7 @@ require 'open3'
 require 'tempfile'
 require 'toml-rb'
 require 'yaml'
+require_relative 'proxy'
 
 HARNESS_ROOT = __dir__
 
@@ -193,5 +194,7 @@ results << run_case(base,
                     format: 'json',
                     golden: "#{HARNESS_ROOT}/golden/url_json.json",
                     broken_stdout: true)
+
+results << https_proxy_roundtrip(BIN)
 
 exit(results.all? ? 0 : 1)

@@ -235,41 +235,34 @@ module Deadfinder
       # Relative links resolve against `<base href>` when the document declares
       # one, and otherwise against the URL the page was *finally* served from
       # (which differs from `target` whenever the request was redirected).
-      base_url = document_base(page, final_uri.to_s)
+      final_url = final_uri.to_s
+      base_url = document_base(page, final_url)
 
       # Resolve all URLs and dedupe: distinct link nodes can resolve to the same
       # absolute URL, and each unique URL should be checked/recorded once per
       # target.
       resolved_urls = all_links.compact_map { |node| Deadfinder.generate_url(node, base_url) }.uniq
 
-      # `generate_url` drops fragment-only links (`#install`): there is nothing
-      # to request, which is right for a status check but left
-      # `--check-anchors` blind to the most common fragment link there is. Such
-      # a reference resolves to the document base plus the fragment. Normally
-      # that is this very page, whose ids are already in hand (`own_anchors`,
-      # verified below without another request); with a `<base href>` pointing
-      # at a different document it is a link to that document and is checked
-      # like any other.
-      own_anchors = [] of Tuple(String, String)
+      # Fragment-only references resolve against the document base too, which
+      # can be a different page. Keep local fragments that can be verified
+      # against the response we already fetched.
+      own_document : String? = nil
+      own_request : String? = nil
       if options.check_anchors
         seen = resolved_urls.to_set
         doc_url = document_url(base_url)
-        same_page = doc_url == document_url(final_uri.to_s)
-        # Same rule as `verify_anchors`: only a page that answered 2xx and was
-        # not judged dead is worth holding its fragments against.
+        final_document = document_url(final_url)
         verifiable = response.status.success? && !options.dead_status?(response.status_code)
+        if verifiable
+          own_document = final_document
+          own_request = request_url(final_url)
+        end
         all_links.each do |node|
           node = node.delete("\t\n\r").strip
           next unless node.starts_with?('#')
           url = doc_url + node
-          # Also skips a fragment the page links to in full (`/page#x` next to
-          # `#x`): that one already goes through the link pass.
-          next unless seen.add?(url)
-          if !same_page
-            resolved_urls << url
-          elsif verifiable && (fragment = checkable_fragment(url))
-            own_anchors << {url, fragment}
-          end
+          next if doc_url == final_document && !(verifiable && checkable_fragment(url))
+          resolved_urls << url if seen.add?(url)
         end
       end
 
@@ -279,8 +272,14 @@ module Deadfinder
       # this target's workers off each other's toes; collisions with *other*
       # targets are handled by the in-flight registry in `resolve_status`.
       grouped = {} of String => Array(String)
+      own_anchors = [] of Tuple(String, String)
       resolved_urls.each do |url|
-        (grouped[request_url(url)] ||= [] of String) << url
+        request = request_url(url)
+        if (request == own_document || request == own_request) && (fragment = checkable_fragment(url))
+          own_anchors << {url, fragment}
+        else
+          (grouped[request] ||= [] of String) << url
+        end
       end
 
       # At most one worker per request: with several targets in flight the
@@ -789,8 +788,8 @@ module Deadfinder
       status = response.status_code
       return {nil, status != 429 && status < 500} unless response.status.success?
 
-      content_type = response.headers["Content-Type"]?
-      return {nil, true} unless content_type && content_type.downcase.includes?("html")
+      media_type = response.headers["Content-Type"]?.try { |value| value.partition(';').first.strip.downcase }
+      return {nil, true} unless media_type.in?("text/html", "application/xhtml+xml")
 
       {element_ids(Lexbor::Parser.new(response.body)), true}
     end

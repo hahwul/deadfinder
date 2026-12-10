@@ -9,6 +9,22 @@ describe "reporting" do
     reset_deadfinder_state
   end
 
+  it "preserves the report and returns an error when the chart resolves to the same file" do
+    options = default_test_options
+    options.coverage = true
+    path = File.tempname("deadfinder-report", ".json")
+    options.output = path
+    options.visualize = File.join(File.dirname(path), ".", File.basename(path))
+    Deadfinder.record_dead_target("http://missing.test/", 404, options)
+
+    Deadfinder.gen_output(options)
+
+    JSON.parse(File.read(path))["dead_targets"]["http://missing.test/"].should eq "404"
+    Deadfinder::CLI.exit_code(options).should eq 1
+  ensure
+    File.delete?(path) if path
+  end
+
   describe "--fail-on-dead" do
     it "is off by default so a scan still exits 0" do
       Deadfinder::Options.new.fail_on_dead.should be_false

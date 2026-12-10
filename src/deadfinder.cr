@@ -282,6 +282,13 @@ module Deadfinder
   private XML_CHAR_REFS = {"&" => "&#38;", "&amp;" => "&#38;", "&lt;" => "&#60;",
                            "&gt;" => "&#62;", "&quot;" => "&#34;", "&apos;" => "&#39;"}
 
+  private def self.sitemap_key(uri : URI) : String
+    key = uri.dup
+    key.fragment = nil
+    key.path = "/" if key.path.empty?
+    key.to_s
+  end
+
   private def self.parse_sitemap(sitemap_url : String, options : Options,
                                  collector : SitemapCollector,
                                  depth : Int32 = 0) : Nil
@@ -293,13 +300,13 @@ module Deadfinder
       Deadfinder::Logger.error "Sitemap depth limit (#{MAX_SITEMAP_DEPTH}) reached at #{sitemap_url}"
       return
     end
-    unless collector.visit(sitemap_url)
-      Deadfinder::Logger.error "Sitemap cycle detected at #{sitemap_url}"
-      return
-    end
-
     begin
       uri = URI.parse(sitemap_url)
+      key = sitemap_key(uri)
+      unless collector.visit(key)
+        Deadfinder::Logger.error "Sitemap cycle detected at #{sitemap_url}"
+        return
+      end
       headers = HttpClient.build_headers(options.headers, options.user_agent)
       # Sitemaps very commonly sit behind a redirect (http -> https, apex -> www,
       # /sitemap.xml -> /sitemap_index.xml). Follow it instead of reporting the
@@ -324,6 +331,10 @@ module Deadfinder
       if options.dead_status?(response.status_code)
         Deadfinder::Logger.error "Sitemap returned HTTP #{response.status_code}: #{sitemap_url}"
       end
+
+      # An index can refer to the final URL even if its input URL was an alias.
+      final_key = sitemap_key(final_uri)
+      return if key != final_key && !collector.visit(final_key)
 
       # Relative <loc> values (and relative child-sitemap references) resolve
       # against the document's final location, not the address originally
@@ -624,7 +635,15 @@ module Deadfinder
     end
 
     if !options.visualize.empty? && coverage_info
-      Visualizer.generate(coverage_info, options.visualize)
+      # Compare after writing the report so aliases of a newly created file,
+      # including symbolic links, are detected before the PNG write.
+      report_file = File.info?(options.output) unless options.output.in?("", STDOUT_FILENAME)
+      chart_file = File.info?(options.visualize) if report_file
+      if report_file && chart_file && report_file.same_file?(chart_file)
+        io_error "Report and visualization must use different files"
+      else
+        Visualizer.generate(coverage_info, options.visualize)
+      end
     end
   end
 

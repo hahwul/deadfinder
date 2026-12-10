@@ -564,6 +564,19 @@ describe Deadfinder do
       Deadfinder.output["http://mock-sitemap2.test/page1"].should contain "http://mock-sitemap2.test/broken"
     end
 
+    it "does not fetch a redirected sitemap again when it references its final URL" do
+      sitemap = "http://sm-alias.test/index.xml"
+      canonical = "http://sm-alias.test/canonical.xml"
+      WebMock.stub(:get, sitemap).to_return(status: 301, headers: {"Location" => canonical})
+      requests = WebMock.stub(:get, canonical)
+        .to_return(body: "<sitemapindex><sitemap><loc>#{canonical}#index</loc></sitemap></sitemapindex>")
+
+      Deadfinder.run_sitemap(sitemap, default_test_options)
+
+      requests.calls.should eq 1
+      Deadfinder.dead_targets.should be_empty
+    end
+
     it "does not scan child sitemap files as page targets (sitemap index)" do
       index_xml = <<-XML
         <?xml version="1.0" encoding="UTF-8"?>

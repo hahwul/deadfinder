@@ -60,7 +60,7 @@ module Deadfinder
     # established) still earns a GET: those can be HEAD-specific.
     UNREACHABLE_ERRORS = {Socket::ConnectError, Socket::Addrinfo::Error}
 
-    @@proxy_cache = {} of String => URI?
+    @@proxy_cache = {} of String => URI
     @@proxy_cache_mutex = Mutex.new
 
     # Monotonic clock reads for the pool and the throttle. Wall-clock time is
@@ -355,95 +355,81 @@ module Deadfinder
       unless scheme == "http" || scheme == "https"
         raise ArgumentError.new("Unsupported URL scheme: #{scheme || "(none)"} (only http and https are supported)")
       end
-      port = uri.port
       use_ssl = scheme == "https"
+      return create_direct(host, uri.port, use_ssl, options) unless proxy_configured?(options)
 
-      proxy_str = options.proxy
-      if !proxy_str.empty?
-        proxy_uri = resolve_proxy(proxy_str)
-
-        if proxy_uri && proxy_uri.host
-          proxy_scheme = proxy_uri.scheme
-          if proxy_scheme && proxy_scheme != "http" && proxy_scheme != "https"
-            raise ArgumentError.new("Unsupported proxy scheme: #{proxy_scheme} (only http and https proxies are supported)")
-          end
-
-          proxy_host = proxy_uri.host.not_nil!
-          proxy_port = proxy_uri.port || (proxy_uri.scheme == "https" ? 443 : 8080)
-          proxy_user = proxy_uri.user
-          proxy_password = proxy_uri.password
-
-          # Apply proxy_auth option if provided
-          if !options.proxy_auth.empty?
-            parts = options.proxy_auth.split(":", 2)
-            if parts.size == 2
-              proxy_user = parts[0]
-              proxy_password = parts[1]
-            end
-          end
-
-          auth_header = if proxy_user && proxy_password
-                          "Basic #{Base64.strict_encode("#{proxy_user}:#{proxy_password}")}"
-                        else
-                          nil
-                        end
-
-          if use_ssl
-            # HTTPS through proxy: use CONNECT tunnel.
-            # Bound DNS resolution and the TCP connect by the configured timeout
-            # so an unreachable/firewalled proxy raises instead of hanging for
-            # the full kernel TCP timeout (these are unset on TCPSocket.new by
-            # default, unlike the direct and HTTP-proxy paths).
-            target_port = port || 443
-            socket = TCPSocket.new(proxy_host, proxy_port,
-              dns_timeout: options.timeout.seconds,
-              connect_timeout: options.timeout.seconds)
-            begin
-              socket.read_timeout = options.timeout.seconds
-              socket.write_timeout = options.timeout.seconds
-
-              connect_request = "CONNECT #{host}:#{target_port} HTTP/1.1\r\nHost: #{host}:#{target_port}\r\n"
-              connect_request += "Proxy-Authorization: #{auth_header}\r\n" if auth_header
-              connect_request += "\r\n"
-              socket.print(connect_request)
-
-              response_line = socket.gets
-              # Accept only a real "200" status token, not any status line that
-              # merely contains the substring "200" (e.g. a 502 reason phrase or
-              # a trace id) — which would otherwise proceed to a TLS handshake
-              # over an un-tunneled socket and surface a misleading error.
-              status_parts = response_line.try(&.split)
-              unless status_parts && status_parts.size >= 2 && status_parts[1] == "200"
-                raise "Proxy CONNECT to #{host}:#{target_port} via #{proxy_host}:#{proxy_port} failed: #{response_line.try(&.strip) || "no response"}"
-              end
-              # Consume remaining headers
-              while (line = socket.gets) && !line.strip.empty?
-              end
-
-              tls_socket = OpenSSL::SSL::Socket::Client.new(socket, context: ssl_context(options), hostname: host)
-              client = HTTP::Client.new(io: tls_socket, host: host, port: target_port)
-              client.read_timeout = options.timeout.seconds
-              return client
-            rescue ex
-              socket.close
-              raise ex
-            end
-          else
-            # HTTP through proxy: connect to proxy, use absolute URI in requests
-            client = HTTP::Client.new(proxy_host, port: proxy_port)
-            client.read_timeout = options.timeout.seconds
-            client.connect_timeout = options.timeout.seconds
-            if auth_header
-              client.before_request do |request|
-                request.headers["Proxy-Authorization"] = auth_header.not_nil!
-              end
-            end
-            return client
-          end
-        end
+      proxy = resolve_proxy(options.proxy)
+      credentials = proxy_credentials(proxy, options)
+      proxy_tls = proxy.scheme == "https"
+      proxy_port = proxy.port || (proxy_tls ? 443 : 8080)
+      if use_ssl
+        return create_tunnel(uri, proxy, proxy_port, credentials, options)
       end
 
-      create_direct(host, port, use_ssl, options)
+      client = create_direct(proxy.host.not_nil!, proxy_port, proxy_tls, options)
+      if credentials
+        client.before_request { |request| request.headers["Proxy-Authorization"] = credentials }
+      end
+      client
+    end
+
+    # Validate the proxy before the CLI opens an input stream or starts a scan.
+    def self.validate_proxy!(options : Options) : Nil
+      return unless proxy_configured?(options)
+      proxy = resolve_proxy(options.proxy)
+      proxy_credentials(proxy, options)
+    end
+
+    private def self.proxy_credentials(proxy : URI, options : Options) : String?
+      user, password = proxy.user, proxy.password
+      unless options.proxy_auth.empty?
+        user, separator, password = options.proxy_auth.partition(':')
+        raise ArgumentError.new("Proxy authentication requires user:pass") if separator.empty?
+      end
+      "Basic #{Base64.strict_encode("#{user}:#{password}")}" if user && password
+    end
+
+    private def self.create_tunnel(target : URI, proxy : URI, proxy_port : Int32,
+                                   credentials : String?, options : Options) : HTTP::Client
+      timeout = options.timeout.seconds
+      proxy_host = proxy.hostname.not_nil!
+      socket = TCPSocket.new(proxy_host, proxy_port, dns_timeout: timeout, connect_timeout: timeout)
+      transport : IO = socket
+
+      begin
+        socket.read_timeout = timeout
+        socket.write_timeout = timeout
+        proxy_tls = proxy.scheme == "https"
+        if proxy_tls
+          transport = OpenSSL::SSL::Socket::Client.new(socket, context: ssl_context(options),
+            hostname: proxy_host.rchop('.'), sync_close: true)
+        end
+
+        host = target.host.not_nil!
+        port = target.port || 443
+        authority = "#{host}:#{port}"
+        headers = HTTP::Headers{"Host" => authority}
+        headers["Proxy-Authorization"] = credentials if credentials
+        HTTP::Request.new("CONNECT", authority, headers).to_io(transport)
+        transport.flush
+
+        response = HTTP::Client::Response.from_io(transport, ignore_body: true)
+        while response.status.informational? && response.status_code != 101
+          response = HTTP::Client::Response.from_io(transport, ignore_body: true)
+        end
+        unless response.status.success?
+          raise IO::Error.new("Proxy CONNECT to #{authority} failed: HTTP #{response.status_code}")
+        end
+
+        # Closing the origin TLS stream must also close the proxy transport and
+        # the TCP socket underneath it. Tunnel connections are never pooled.
+        tls_socket = OpenSSL::SSL::Socket::Client.new(transport, context: ssl_context(options, nested: proxy_tls),
+          hostname: target.hostname.not_nil!.rchop('.'), sync_close: true)
+        HTTP::Client.new(io: tls_socket, host: host, port: port)
+      rescue ex
+        close_quietly(transport)
+        raise ex
+      end
     end
 
     def self.proxy_configured?(options : Options) : Bool
@@ -597,7 +583,12 @@ module Deadfinder
       client = pool_key.try { |k| @@pool.checkout(k) } || create(uri, options)
 
       begin
-        response = client.exec(method, request_path(uri, options), headers: headers)
+        request = HTTP::Request.new(method, request_path(uri, options), headers)
+        if proxy_configured?(options) && !request.headers.has_key?("Host")
+          host = uri.host.not_nil!
+          request.headers["Host"] = (port = uri.port) ? "#{host}:#{port}" : host
+        end
+        response = client.exec(request)
       rescue ex
         # The connection may be half-written or half-read; reusing it would
         # desynchronize the next response, so it never goes back to the pool.
@@ -617,8 +608,8 @@ module Deadfinder
       response
     end
 
-    private def self.close_quietly(client : HTTP::Client) : Nil
-      client.close
+    private def self.close_quietly(connection : HTTP::Client | IO) : Nil
+      connection.close
     rescue
       # Already closed or reset by the peer.
     end
@@ -664,41 +655,44 @@ module Deadfinder
       client
     end
 
-    private def self.resolve_proxy(proxy_str : String) : URI?
+    private def self.resolve_proxy(proxy_str : String) : URI
       @@proxy_cache_mutex.synchronize do
-        if @@proxy_cache.has_key?(proxy_str)
-          @@proxy_cache[proxy_str]
-        else
-          # Accept a bare "host:port" (e.g. Burp's default 127.0.0.1:8080):
-          # without a scheme URI.parse yields a nil host and the proxy would be
-          # silently ignored, sending traffic directly. Default to an http proxy.
+        @@proxy_cache[proxy_str] ||= begin
+          # Bare proxy hostnames and host:port keep the HTTP defaults.
           normalized = proxy_str.includes?("://") ? proxy_str : "http://#{proxy_str}"
-          begin
-            parsed = URI.parse(normalized)
-            @@proxy_cache[proxy_str] = parsed
-            parsed
-          rescue ex
-            Deadfinder::Logger.error "Invalid proxy URI: #{proxy_str} - #{ex.message}"
-            @@proxy_cache[proxy_str] = nil
-            nil
+          uri = begin
+            URI.parse(normalized)
+          rescue URI::Error | ArgumentError
+            # A proxy URL can contain credentials, so leave it out of errors.
+            raise ArgumentError.new("Invalid proxy URL")
           end
+          unless uri.scheme.in?("http", "https")
+            raise ArgumentError.new("Unsupported proxy scheme (only http and https proxies are supported)")
+          end
+          raise ArgumentError.new("Invalid proxy URL: missing host") unless uri.hostname.presence
+          if (port = uri.port) && !port.in?(1..65535)
+            raise ArgumentError.new("Invalid proxy URL: port must be between 1 and 65535")
+          end
+          uri
         end
       end
     end
 
-    # One context per `--insecure` setting for the whole run. Building one loads
-    # the system CA bundle (~4.5 ms of CPU and ~1.1 MiB each, measured), and it
-    # used to happen for every new HTTPS connection. An `SSL_CTX` is made to be
-    # shared: SNI and the hostname to verify are set per connection on the
-    # `SSL` object, never on the context.
-    @@ssl_contexts = {} of Bool => OpenSSL::SSL::Context::Client
+    # Reuse contexts across connections to avoid reloading the system CA bundle.
+    # SNI and hostname verification are set per connection on the SSL object.
+    @@ssl_contexts = {} of {Bool, Bool} => OpenSSL::SSL::Context::Client
     @@ssl_context_mutex = Mutex.new
 
-    private def self.ssl_context(options : Options) : OpenSSL::SSL::Context::Client
+    private def self.ssl_context(options : Options, *, nested : Bool = false) : OpenSSL::SSL::Context::Client
       @@ssl_context_mutex.synchronize do
-        @@ssl_contexts[options.insecure] ||= begin
+        @@ssl_contexts[{options.insecure, nested}] ||= begin
           ctx = OpenSSL::SSL::Context::Client.new
           ctx.verify_mode = options.insecure ? OpenSSL::SSL::VerifyMode::NONE : OpenSSL::SSL::VerifyMode::PEER
+          {% if OpenSSL::SSL::Options.has_constant?(:ENABLE_KTLS) %}
+            # The inner connection reads from another TLS stream. Kernel TLS
+            # expects a raw TCP socket and cannot run on that transport.
+            ctx.remove_options(OpenSSL::SSL::Options::ENABLE_KTLS) if nested
+          {% end %}
           ctx
         end
       end
