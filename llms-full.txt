@@ -1,0 +1,717 @@
+# DeadFinder
+Find broken links in web pages, URL lists, and sitemaps.
+
+Base URL: https://deadfinder.hahwul.com
+
+This is documentation for DeadFinder, an open-source CLI that finds broken links in web pages, URL lists, and sitemaps. Content is MIT-licensed.
+
+---
+
+Title: DeadFinder
+URL: https://deadfinder.hahwul.com/
+Source: content/index.md
+
+DeadFinder checks the links on a web page or across the pages in a URL list or sitemap.
+
+## Scan results
+
+- Save results as JSON, YAML, TOML, CSV, or SARIF.
+- Add `--coverage` to see the percentage of broken links on each page.
+
+## Install
+
+```bash
+# Homebrew
+brew install deadfinder
+
+# Docker
+docker run ghcr.io/hahwul/deadfinder:latest deadfinder url https://example.com
+
+# Prebuilt binaries are available on the Releases page
+# https://github.com/hahwul/deadfinder/releases/latest
+```
+
+For platform-specific packages, Nix, and source builds, see [Installation](/docs/getting-started/installation/).
+
+## First scan
+
+```bash
+deadfinder url https://your-site.example
+deadfinder sitemap https://your-site.example/sitemap.xml
+cat urls.txt | deadfinder pipe
+```
+
+See [Quick Start](/docs/getting-started/quickstart/) for sample output and report commands.
+
+## Continuous integration
+
+Add this step to a GitHub Actions workflow to scan a sitemap.
+
+```yaml
+- uses: hahwul/deadfinder@v2
+  with:
+    command: sitemap
+    target: https://www.example.com/sitemap.xml
+```
+
+See [GitHub Action](/docs/integration/github-action/) for inputs and how to read the scan results in another step.
+
+---
+
+DeadFinder 2.x is written in Crystal. The 1.x Ruby gem receives bug fixes on the [`legacy/v1`](https://github.com/hahwul/deadfinder/tree/legacy/v1) branch.
+
+---
+
+Title: About
+URL: https://deadfinder.hahwul.com/about/
+Source: content/about.md
+
+DeadFinder is a command-line tool that finds broken links on web pages. You can scan one page, a list of URLs, or a sitemap. The GitHub Action lets you run the same scan in CI and pass the report to later workflow steps.
+
+## Status
+
+- The current 2.x releases are written in Crystal.
+- The 1.x Ruby gem receives bug fixes on the [`legacy/v1`](https://github.com/hahwul/deadfinder/tree/legacy/v1) branch.
+
+## Source
+
+- [Source repository](https://github.com/hahwul/deadfinder)
+- [MIT license](https://github.com/hahwul/deadfinder/blob/main/LICENSE)
+- Maintained by [HAHWUL](https://www.hahwul.com)
+
+## Reporting issues
+
+Report bugs in the [GitHub issue tracker](https://github.com/hahwul/deadfinder/issues). Report vulnerabilities privately through the [GitHub security page](https://github.com/hahwul/deadfinder/security).
+
+---
+
+Title: Documentation
+URL: https://deadfinder.hahwul.com/docs/
+Source: content/docs/_index.md
+
+Start with [Installation](/docs/getting-started/installation/), then follow the [Quick Start](/docs/getting-started/quickstart/) to run a scan.
+
+---
+
+Title: Getting Started
+URL: https://deadfinder.hahwul.com/docs/getting-started/
+Source: content/docs/getting-started/_index.md
+
+1. [Install DeadFinder](/docs/getting-started/installation/).
+2. [Run your first scan](/docs/getting-started/quickstart/).
+
+---
+
+Title: Installation
+URL: https://deadfinder.hahwul.com/docs/getting-started/installation/
+Source: content/docs/getting-started/installation.md
+
+## Homebrew (macOS / Linux)
+
+```bash
+brew install deadfinder
+```
+
+## Chocolatey (Windows)
+
+```powershell
+choco install deadfinder
+```
+
+Chocolatey packages require a release newer than 2.1.0 with a Windows x86_64 build. Upgrade an existing install with `choco upgrade deadfinder -y`.
+
+## Docker
+
+The Docker image supports `linux/amd64` and `linux/arm64`. [Container registry](https://github.com/hahwul/deadfinder/pkgs/container/deadfinder)
+
+```bash
+docker run ghcr.io/hahwul/deadfinder:latest deadfinder url https://example.com
+```
+
+## Prebuilt binary
+
+Download the archive for your platform and its `.sha256` checksum file. [Latest release](https://github.com/hahwul/deadfinder/releases/latest)
+
+| OS | Arch | Asset |
+|---|---|---|
+| Linux | x86_64 | `deadfinder-linux-x86_64.tar.gz` |
+| Linux | aarch64 | `deadfinder-linux-aarch64.tar.gz` |
+| macOS | arm64 | `deadfinder-macos-arm64.tar.gz` |
+| Windows | x86_64 | `deadfinder-windows-x86_64.zip` (after 2.1.0) |
+
+On an Intel Mac, use `brew install deadfinder` to build from source.
+
+Extract the archive and move the executable to a directory on your `PATH`. For example, on x86_64 Linux, run the following.
+
+```bash
+curl -fsSL https://github.com/hahwul/deadfinder/releases/latest/download/deadfinder-linux-x86_64.tar.gz \
+  | tar xz
+sudo mv deadfinder /usr/local/bin/
+```
+
+## Linux package managers
+
+| Distro | Package |
+|---|---|
+| Debian / Ubuntu | `deadfinder_X.Y.Z_{amd64,arm64}.deb` from Releases |
+| RHEL / Fedora | `deadfinder-X.Y.Z.{x86_64,aarch64}.rpm` from Releases |
+| Alpine | `deadfinder-X.Y.Z-{x86_64,aarch64}.apk` from Releases |
+| Arch Linux | `yay -S deadfinder` (AUR) |
+| Snap | `sudo snap install deadfinder` |
+
+## Nix
+
+```bash
+nix run github:hahwul/deadfinder
+nix profile install github:hahwul/deadfinder
+nix develop github:hahwul/deadfinder
+```
+
+## Build from source
+
+Install these prerequisites before building.
+
+- Crystal 1.19.1 or later
+- `cmake` to build the `lexbor` HTML parser during `shards install`
+
+```bash
+# macOS
+brew install crystal cmake
+
+# Debian / Ubuntu
+sudo apt install crystal cmake
+
+# Arch Linux
+sudo pacman -S crystal cmake
+```
+
+Clone the repository, install the dependencies, and build the binary.
+
+```bash
+git clone https://github.com/hahwul/deadfinder
+cd deadfinder
+shards install
+crystal build src/cli_main.cr -o deadfinder --release --no-debug
+```
+
+If you use `just`, run these recipes from the repository root. [justfile](https://github.com/hahwul/deadfinder/blob/main/justfile)
+
+```bash
+just build        # release binary
+just build-debug  # fast debug build
+just test         # run specs
+```
+
+---
+
+Title: Quick Start
+URL: https://deadfinder.hahwul.com/docs/getting-started/quickstart/
+Source: content/docs/getting-started/quickstart.md
+
+## Scan a single URL
+
+```bash
+deadfinder url https://www.example.com
+```
+
+The terminal shows how many links DeadFinder found and lists any broken links with their status. Add `-v` to log every checked link.
+
+```
+▶ Fetching https://www.example.com
+  ● Discovered 12 URLs, currently checking them. [anchor:8 / link:4]
+  ├── ✘ [404] https://www.example.com/old-page
+  └── ● Task completed
+```
+
+A completed scan exits with code `0` by default. Add `--fail-on-dead` to exit with code `2` when a link or a scan target is broken.
+
+## Structured output
+
+Use `-o` to write the report to a file. The default format is JSON.
+
+```bash
+deadfinder url https://www.example.com -o output.json
+cat output.json
+```
+
+```json
+{
+  "https://www.example.com": [
+    "https://www.example.com/old-page"
+  ]
+}
+```
+
+Use `-f <format>` to select YAML, TOML, CSV, or SARIF. [Output formats](/docs/usage/output-formats/)
+
+## Scan a sitemap
+
+```bash
+deadfinder sitemap https://www.example.com/sitemap.xml -o results.json
+```
+
+## Scan many URLs
+
+Put one URL per line in a file and pass the file to `deadfinder file`.
+
+```bash
+cat > urls.txt <<'EOF'
+https://www.example.com
+https://docs.example.com
+EOF
+
+deadfinder file urls.txt -o results.json
+```
+
+Use `deadfinder pipe` to read URLs from standard input.
+
+```bash
+printf 'https://www.example.com\nhttps://docs.example.com\n' \
+  | deadfinder pipe -o results.json
+```
+
+## Coverage report
+
+`--coverage` adds statistics for each scanned page, including the percentage of broken links.
+
+```bash
+deadfinder sitemap https://www.example.com/sitemap.xml --coverage -o results.json
+```
+
+Use `--visualize` to save a PNG chart of the HTTP status codes.
+
+```bash
+deadfinder sitemap https://www.example.com/sitemap.xml --coverage --visualize report.png
+```
+
+## Next
+
+- [Subcommands](/docs/usage/subcommands/)
+- [Output formats](/docs/usage/output-formats/)
+- [CLI flags reference](/docs/reference/cli-flags/)
+
+---
+
+Title: Integration
+URL: https://deadfinder.hahwul.com/docs/integration/
+Source: content/docs/integration/_index.md
+
+- Run a scan in a workflow and pass the report to later steps. [GitHub Action](/docs/integration/github-action/)
+- Run DeadFinder in an Alpine container on x86_64 or ARM64. [Docker](/docs/integration/docker/)
+
+---
+
+Title: Docker
+URL: https://deadfinder.hahwul.com/docs/integration/docker/
+Source: content/docs/integration/docker.md
+
+The Alpine-based image includes the DeadFinder binary and supports `linux/amd64` and `linux/arm64`. [Container registry](https://github.com/hahwul/deadfinder/pkgs/container/deadfinder)
+
+## Run
+
+Pass the full DeadFinder command after the image name, starting with `deadfinder`.
+
+```bash
+docker run ghcr.io/hahwul/deadfinder:latest deadfinder url https://www.example.com
+docker run ghcr.io/hahwul/deadfinder:latest deadfinder sitemap https://www.example.com/sitemap.xml
+```
+
+To save a report on the host, mount a directory and write the report inside it.
+
+```bash
+docker run --rm -v "$PWD":/out \
+  ghcr.io/hahwul/deadfinder:latest \
+  deadfinder url https://www.example.com -o /out/results.json -s
+```
+
+## Pin a version
+
+Use a full version tag to pin a release. The `<MAJOR>.<MINOR>` tag follows patch releases in that series. Use `latest` to follow the most recently published image.
+
+```bash
+docker pull ghcr.io/hahwul/deadfinder:2.0.0
+docker pull ghcr.io/hahwul/deadfinder:2.0
+docker pull ghcr.io/hahwul/deadfinder:latest
+```
+
+---
+
+Title: GitHub Action
+URL: https://deadfinder.hahwul.com/docs/integration/github-action/
+Source: content/docs/integration/github-action.md
+
+The `hahwul/deadfinder` composite action runs on Linux (x86_64 and ARM64) and Apple Silicon macOS runners such as `macos-latest`. It downloads the DeadFinder binary for the runner, verifies the SHA-256 checksum, and runs the scan.
+
+## Pin a version
+
+Use a release tag in `uses`. The `@v2` tag follows 2.x releases. A specific release tag pins the action itself.
+
+```yaml
+- uses: hahwul/deadfinder@v2
+# or
+- uses: hahwul/deadfinder@2.1.0
+```
+
+The action downloads the latest DeadFinder binary by default. Set `version` to pin the binary separately.
+
+```yaml
+- uses: hahwul/deadfinder@v2
+  with:
+    version: "2.1.0"
+```
+
+## Scan a sitemap
+
+```yaml
+steps:
+  - name: Run DeadFinder
+    uses: hahwul/deadfinder@v2
+    id: scan
+    with:
+      command: sitemap
+      target: https://www.example.com/sitemap.xml
+
+  - name: Print the JSON report
+    env:
+      SCAN_REPORT: ${{ steps.scan.outputs.output }}
+    run: printf '%s\n' "$SCAN_REPORT" | jq '.'
+```
+
+## Inputs
+
+| Input | Required | Default | Notes |
+|---|---|---|---|
+| `command` | ✓ | — | `url`, `file`, or `sitemap`. The action passes `target` as a command-line argument. |
+| `target` | ✓ | — | URL, file path, or sitemap URL |
+| `version` | | `latest` | Release tag for the DeadFinder binary |
+| `timeout` | | `10` | Request timeout in seconds |
+| `concurrency` | | `50` | Maximum number of HTTP requests in progress at once |
+| `silent` | | `false` | Suppress scan logs |
+| `verbose` | | `false` | Log every checked link |
+| `include30x` | | `false` | Report 3xx responses as broken links |
+| `headers` | | `""` | Comma-separated `"Key: Value"` pairs for the initial fetch |
+| `worker_headers` | | `""` | Comma-separated `"Key: Value"` pairs for link checks |
+| `user_agent` | | `""` | Override the default User-Agent |
+| `proxy` | | `""` | HTTP/HTTPS proxy URL |
+| `proxy_auth` | | `""` | `user:pass` |
+| `insecure` | | `false` | Skip TLS certificate verification |
+| `match` | | `""` | Check only links that match this regular expression |
+| `ignore` | | `""` | Skip links that match this regular expression |
+| `limit` | | `""` | Maximum number of input URLs to scan. Leave empty or set to `0` for no limit. |
+| `output_format` | | `json` | `json`, `yaml`, `toml`, `csv`, or `sarif` |
+| `coverage` | | `false` | Include per-target coverage statistics |
+| `visualize` | | `""` | Path for the PNG chart. Also enables coverage. |
+
+## Outputs
+
+| Output | Shape |
+|---|---|
+| `output` | The scan report in the selected `output_format`. JSON is returned on one line. The other formats can span multiple lines. |
+
+The JSON report maps each target URL to its broken links. When the report includes coverage statistics, that map appears under `dead_links`. A `dead_targets` entry lists scan targets that were themselves broken or unreachable. To fail the job when any of these findings are present, add the following step after the scan.
+
+```yaml
+- name: Fail on dead links or targets
+  env:
+    SCAN_REPORT: ${{ steps.scan.outputs.output }}
+  run: |
+    printf '%s\n' "$SCAN_REPORT" | jq -e '
+      ((.dead_targets // {}) | length == 0) and
+      ((.dead_links // del(.dead_targets, .coverage)) | all(.[]; length == 0))
+    '
+```
+
+## Migrating from v1
+
+The v1 action runs the Ruby gem in Docker. The v2 action downloads the Crystal binary and runs it directly on the runner. Existing inputs still work, including `worker_headers`, which v2 declares explicitly. The v2 action also adds `version`, `insecure`, `limit`, and `output_format`.
+
+Use `@1.10.0` to stay on v1. To migrate, update `uses` to `@v2` or a specific 2.x release tag.
+
+---
+
+Title: Reference
+URL: https://deadfinder.hahwul.com/docs/reference/
+Source: content/docs/reference/_index.md
+
+Look up the available options, their defaults, and the exit codes. [CLI flags](/docs/reference/cli-flags/)
+
+---
+
+Title: CLI Flags
+URL: https://deadfinder.hahwul.com/docs/reference/cli-flags/
+Source: content/docs/reference/cli-flags.md
+
+Run `deadfinder --help` to see the options supported by your installed version.
+
+## Synopsis
+
+```
+deadfinder <command> [options]
+
+Commands:
+  pipe                   Read target URLs from standard input
+  file <FILE>            Read target URLs from a file (use - for standard input)
+  url <URL>              Scan one page
+  sitemap <SITEMAP-URL>  Scan the pages listed in a sitemap
+  completion <SHELL>     Generate a completion script for Bash, Zsh, or Fish
+  version                Print the DeadFinder version
+```
+
+## Options
+
+| Short | Long | Default | Description |
+|---|---|---|---|
+| `-r` | `--include30x` | `false` | Treat 3xx responses as dead links. |
+| `-c` | `--concurrency=N` | `50` | Maximum number of HTTP requests in progress across all targets. |
+| | `--target-concurrency=N` | `10` | Maximum number of targets scanned at once. All targets share the request limit set by `-c`. |
+| `-t` | `--timeout=N` | `10` | Connection and read timeouts in seconds. |
+| | `--method=METHOD` | `auto` | Use `auto`, `head`, or `get` for link checks. In `auto` mode, DeadFinder sends HEAD first and confirms 4xx, 5xx, and other statuses treated as dead with GET. If HEAD cannot reach the host, DeadFinder ends that attempt without sending GET. Pages and sitemaps are always fetched with GET. |
+| | `--retry=N` | `2` | Number of retries after a connection error, timeout, 429, or 5xx. Applies to link checks, pages, and sitemaps. The wait grows exponentially and includes a random delay. A 404 is never retried. |
+| | `--delay=MS` | `0` | Minimum time in milliseconds between requests to the same host. Each host has its own delay. |
+| | `--accept-status=LIST` | `""` | Treat these HTTP statuses as healthy. Use comma-separated codes or inclusive ranges such as `200,204,403,999` or `400-499`. This takes precedence over `--dead-status` and the default rule. |
+| | `--dead-status=LIST` | `""` | Treat these HTTP statuses as broken. The list can include 2xx codes. `--accept-status` takes precedence. |
+| | `--exclude-status=LIST` | `""` | Alias of `--dead-status`. |
+| `-o` | `--output=FILE` | `""` | Write structured results to FILE. `-` writes to stdout. |
+| `-f` | `--output_format=FORMAT` | `json` | `json` / `yaml` / `toml` / `csv` / `sarif`. |
+| `-H` | `--headers=HEADER` | `[]` | Add a `"Name: Value"` header to the initial fetch. Repeat for each header. |
+| | `--worker_headers=HEADER` | `[]` | Add a header to link-check requests. Repeat for each header. |
+| | `--user_agent=UA` | `Mozilla/5.0 (compatible; DeadFinder/<VERSION>;)` | Override the User-Agent header for initial fetches and link checks. |
+| `-p` | `--proxy=URL` | `""` | HTTP/HTTPS proxy (HTTPS uses CONNECT tunneling). |
+| | `--proxy_auth=USER:PASS` | `""` | Proxy credentials (Basic). |
+| `-k` | `--insecure` | `false` | Skip TLS certificate verification (not recommended). |
+| `-m` | `--match=PATTERN` | `""` | Check only links that match this regular expression. |
+| `-i` | `--ignore=PATTERN` | `""` | Skip links that match this regular expression. |
+| `-s` | `--silent` | `false` | Suppress the scan log. |
+| `-v` | `--verbose` | `false` | Log every checked URL. |
+| | `--debug` | `false` | Log internal state and cache details. |
+| | `--limit=N` | `0` | Limit the number of input URLs to scan. Use `0` for no limit. |
+| | `--check-anchors` | `false` | Check `#fragment` links, including links to anchors on the same page. DeadFinder reads each linked document once per run and reports missing anchors as `[anchor-missing]`. It skips `#`, `#top`, text fragments such as `#:~:text=...`, and hash routes such as `#/quickstart` and `#!/home`. |
+| | `--coverage` | `false` | Report link counts, status counts, and the percentage of broken links per target. |
+| `-F` | `--fail-on-dead` | `false` | Exit with code `2` if any link or scan target is broken. |
+| | `--visualize=PATH` | `""` | Write a PNG status-code chart (implies `--coverage`). |
+| `-h` | `--help` | | Print this option list and exit. |
+
+## Notes
+
+- Use `-o -` to send the report to standard output and the scan log to standard error. [Output formats](/docs/usage/output-formats/)
+- A completed scan exits with code `0` by default. A usage or I/O error exits with `1`. With `--fail-on-dead`, a scan that finds a broken link or target exits with `2`.
+- JSON, YAML, and TOML reports include `dead_targets` when a page or sitemap was itself broken or unreachable. The `--accept-status`, `--dead-status`, and `--include30x` flags apply to both links and scan targets.
+- Use `dead_link_percentage` for a target's percentage of broken links and `overall_dead_link_percentage` for the whole scan. `coverage_percentage` and `overall_coverage_percentage` are deprecated aliases.
+- `--match` and `--ignore` accept patterns up to 1,024 characters and reject nested quantifiers such as `(a+)+`. [Filtering](/docs/usage/filtering/)
+- `--insecure` disables certificate verification for HTTPS requests, including page fetches and link checks made through a proxy.
+
+---
+
+Title: Usage
+URL: https://deadfinder.hahwul.com/docs/usage/
+Source: content/docs/usage/_index.md
+
+- Choose a command for a web page, URL list, or sitemap. [Subcommands](/docs/usage/subcommands/)
+- Save a report, add coverage statistics, or create a chart. [Output formats](/docs/usage/output-formats/)
+- Choose which links to check and how to handle redirects. [Filtering](/docs/usage/filtering/)
+
+---
+
+Title: Filtering
+URL: https://deadfinder.hahwul.com/docs/usage/filtering/
+Source: content/docs/usage/filtering.md
+
+## `-m` / `--match=PATTERN` and `-i` / `--ignore=PATTERN`
+
+`--match` keeps only discovered links that match the regular expression. `--ignore` skips links that match it. When both flags are set, DeadFinder applies `--match` first.
+
+To guard against regular expression denial of service (ReDoS), DeadFinder limits patterns to 1,024 characters and rejects nested quantifiers such as `(a+)+`. If checking a URL hits the regex engine's match limit, DeadFinder skips that URL and logs the problem once per page.
+
+```bash
+# Only check internal links
+deadfinder sitemap https://www.example.com/sitemap.xml \
+  --match='^https://(www\.)?example\.com/'
+
+# Skip media files
+deadfinder url https://www.example.com \
+  --ignore='\.(png|jpg|gif|webp|mp4)$'
+```
+
+## `-r` / `--include30x`
+
+When checking a link, DeadFinder uses the redirect status without following it. It treats 3xx responses as healthy by default. Use `--include30x` to report them as broken links.
+
+```bash
+deadfinder url https://www.example.com --include30x
+```
+
+## `--limit=N`
+
+Limit how many input URLs DeadFinder scans from a file, standard input, or sitemap. It still checks all eligible links on each selected page.
+
+```bash
+deadfinder sitemap https://www.example.com/sitemap.xml --limit=50
+```
+
+## `-c` / `--concurrency=N` and `-t` / `--timeout=N`
+
+- `--concurrency=50` limits the total number of HTTP requests in progress at once. Lower it if a server rate-limits your scans.
+- `--timeout=10` sets the connection and read timeouts in seconds.
+
+---
+
+Title: Output Formats
+URL: https://deadfinder.hahwul.com/docs/usage/output-formats/
+Source: content/docs/usage/output-formats.md
+
+Use `-o <FILE>` to write a report to a file or `-o -` to send it to standard output. Use `-f <format>` to choose the format.
+
+| Flag | Format |
+|---|---|
+| `-f json` (default) | Indented JSON |
+| `-f yaml` / `-f yml` | YAML |
+| `-f toml` | TOML |
+| `-f csv` | CSV with `target,url` columns |
+| `-f sarif` | SARIF 2.1.0 JSON |
+
+## Report structure
+
+JSON, YAML, and TOML map each target URL to the list of broken links found on that page. Here is a JSON example.
+
+```json
+{
+  "https://www.example.com": [
+    "https://www.example.com/broken-link-1",
+    "https://www.example.com/broken-link-2"
+  ]
+}
+```
+
+CSV puts each target and broken link on its own row.
+
+```csv
+target,url
+https://www.example.com,https://www.example.com/broken-link-1
+https://www.example.com,https://www.example.com/broken-link-2
+```
+
+## Coverage mode
+
+Add `--coverage` to include the number of links tested, the percentage of broken links, and counts by HTTP status. In JSON, the links appear under `dead_links` and the statistics appear under `coverage`.
+
+```bash
+deadfinder sitemap https://www.example.com/sitemap.xml --coverage -o out.json
+```
+
+```json
+{
+  "dead_links": {
+    "https://www.example.com": [
+      "https://www.example.com/broken-link-1",
+      "https://www.example.com/broken-link-2"
+    ]
+  },
+  "coverage": {
+    "targets": {
+      "https://www.example.com": {
+        "total_tested": 10,
+        "dead_links": 2,
+        "coverage_percentage": 20.0,
+        "dead_link_percentage": 20.0,
+        "status_counts": {"200": 8, "404": 1, "500": 1}
+      }
+    },
+    "summary": {
+      "total_tested": 10,
+      "total_dead": 2,
+      "overall_coverage_percentage": 20.0,
+      "overall_dead_link_percentage": 20.0,
+      "overall_status_counts": {"200": 8, "404": 1, "500": 1}
+    }
+  }
+}
+```
+
+## SARIF
+
+Use `-f sarif` to write a report you can upload to GitHub code scanning with `github/codeql-action/upload-sarif`. [SARIF 2.1.0 specification](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html)
+
+```bash
+deadfinder sitemap https://www.example.com/sitemap.xml -f sarif -o deadfinder.sarif
+```
+
+Each `DEAD_LINK` result uses the broken URL as its primary location and lists the page that links to it as a related location. Broken or unreachable scan targets use the `DEAD_TARGET` rule.
+
+## PNG visualization
+
+```bash
+deadfinder sitemap https://www.example.com/sitemap.xml --visualize report.png
+```
+
+`--visualize` enables coverage and saves a stacked bar chart of status codes for each target.
+
+## Stdout vs file
+
+The scan log goes to standard output by default. When you use `-o -`, the report goes to standard output and the log goes to standard error. Use `-s` or `--silent` to hide the scan log.
+
+```bash
+deadfinder url https://www.example.com -o out.json -s
+```
+
+---
+
+Title: Subcommands
+URL: https://deadfinder.hahwul.com/docs/usage/subcommands/
+Source: content/docs/usage/subcommands.md
+
+## `url <URL>`
+
+Check the links in the HTML of a single page.
+
+```bash
+deadfinder url https://www.example.com
+```
+
+## `file <FILE>`
+
+Read one URL per line from a file. The report groups broken links by the page where they were found. Pass `-` as the filename to read from standard input.
+
+```bash
+deadfinder file urls.txt
+```
+
+DeadFinder skips blank lines, lines starting with `#`, and duplicate URLs.
+
+## `pipe`
+
+Read one URL per line from standard input. For example, filter and sort a list before passing it to DeadFinder.
+
+```bash
+grep '^https://' access.log | sort -u | deadfinder pipe
+```
+
+## `sitemap <SITEMAP-URL>`
+
+Scan the pages listed in an XML sitemap. For a sitemap index, DeadFinder follows the listed sitemaps and any nested indexes.
+
+```bash
+deadfinder sitemap https://www.example.com/sitemap.xml
+```
+
+## `completion <SHELL>`
+
+Generate a completion script for Bash, Zsh, or Fish.
+
+```bash
+# Bash
+deadfinder completion bash > /etc/bash_completion.d/deadfinder
+
+# Zsh
+deadfinder completion zsh > ~/.zsh/completion/_deadfinder
+
+# Fish
+deadfinder completion fish > ~/.config/fish/completions/deadfinder.fish
+```
+
+## `version`
+
+Print the DeadFinder version.
+
+```bash
+deadfinder version
+```
