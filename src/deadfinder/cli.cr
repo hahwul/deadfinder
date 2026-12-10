@@ -110,6 +110,12 @@ module Deadfinder
           STDERR.puts "Error: unsupported method: #{options.http_method} (allowed: #{HttpClient::METHODS.join(", ")})"
           exit 1
         end
+        begin
+          HttpClient.validate_proxy!(options)
+        rescue ex : ArgumentError
+          STDERR.puts "Error: #{ex.message}"
+          exit 1
+        end
         {"match" => options.match, "ignore" => options.ignore}.each do |name, pattern|
           next if pattern.empty?
           begin

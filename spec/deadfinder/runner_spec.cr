@@ -1321,7 +1321,7 @@ describe Deadfinder::Runner do
         <a href="#y">y</a><a href="/#y">y again</a>
       </body></html>)
       # WebMock serves `http://slashless.test` and `.../` from this one stub.
-      WebMock.stub(:get, "http://slashless.test/")
+      page = WebMock.stub(:get, "http://slashless.test/")
         .to_return(status: 200, body: html, headers: {"Content-Type" => "text/html"})
 
       options = default_test_options
@@ -1329,7 +1329,39 @@ describe Deadfinder::Runner do
       args = make_runner_args
       Deadfinder::Runner.new.run("http://slashless.test", options, **args)
 
+      page.calls.should eq 1
       args[:output]["http://slashless.test"].should eq ["http://slashless.test/#y"]
+    end
+
+    it "checks absolute same-page fragments against the final redirected document" do
+      start = "http://self-redirect.test/start"
+      final = "http://self-redirect.test/page?tab=1"
+      html = %(<base href="/elsewhere"><h1 id="here">present</h1>
+        <a href="#{final}#here">here</a><a href="#{final}#missing">missing</a>)
+      WebMock.stub(:get, start).to_return(status: 302, headers: {"Location" => final})
+      page = WebMock.stub(:get, final).to_return(body: html)
+      options = default_test_options
+      options.check_anchors = true
+      args = make_runner_args
+
+      Deadfinder::Runner.new.run(start, options, **args)
+
+      page.calls.should eq 1
+      args[:output][start].should eq ["#{final}#missing"]
+    end
+
+    it "uses the MIME type rather than looking for html in a content-type parameter" do
+      target = "http://anchor-type.test/"
+      WebMock.stub(:get, target).to_return(body: %(<a href="/plain#section">plain</a><a href="/html#section">html</a>))
+      WebMock.stub(:get, "#{target}plain").to_return(body: "plain text", headers: {"Content-Type" => "text/plain; name=example.html"})
+      WebMock.stub(:get, "#{target}html").to_return(body: "<p>plain text</p>", headers: {"Content-Type" => "Text/HTML; charset=utf-8"})
+      options = default_test_options
+      options.check_anchors = true
+      args = make_runner_args
+
+      Deadfinder::Runner.new.run(target, options, **args)
+
+      args[:output][target].should eq ["#{target}html#section"]
     end
 
     it "resolves a fragment-only link against <base href> when it names another document" do

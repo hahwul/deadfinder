@@ -44,12 +44,47 @@ describe Deadfinder::HttpClient do
       client.should be_a(HTTP::Client)
     end
 
+    it "uses TLS to reach an HTTPS forward proxy" do
+      options = default_test_options
+      options.proxy = "https://proxy.test"
+      client = Deadfinder::HttpClient.create(URI.parse("http://example.com"), options)
+
+      client.tls?.should be_a(OpenSSL::SSL::Context::Client)
+      client.port.should eq 443
+    end
+
     it "raises for an unsupported (non-http) proxy scheme" do
       uri = URI.parse("https://example.com")
       options = default_test_options
       options.proxy = "socks5://127.0.0.1:1080"
       expect_raises(ArgumentError, /Unsupported proxy scheme/) do
         Deadfinder::HttpClient.create(uri, options)
+      end
+    end
+
+    it "rejects an invalid proxy without falling back to a direct client or exposing credentials" do
+      uri = URI.parse("http://example.com")
+      options = default_test_options
+      options.proxy = "http://user:placeholder@proxy.test:invalid"
+      expect_raises(ArgumentError, "Invalid proxy URL") do
+        Deadfinder::HttpClient.create(uri, options)
+      end
+    end
+
+    it "rejects a proxy URL with no host" do
+      options = default_test_options
+      options.proxy = "http:///path"
+      expect_raises(ArgumentError, /missing host/) do
+        Deadfinder::HttpClient.create(URI.parse("http://example.com"), options)
+      end
+    end
+
+    it "rejects an incomplete proxy authentication override" do
+      options = default_test_options
+      options.proxy = "http://proxy.test:8080"
+      options.proxy_auth = "user"
+      expect_raises(ArgumentError, /user:pass/) do
+        Deadfinder::HttpClient.create(URI.parse("http://example.com"), options)
       end
     end
 
@@ -132,6 +167,22 @@ describe Deadfinder::HttpClient do
       Deadfinder::HttpClient.request_path(URI.parse("http://example.com/한글/a b%20c?q=가&r=%E3%81%82"), default_test_options)
         .should eq("/%ED%95%9C%EA%B8%80/a%20b%20c?q=%EA%B0%80&r=%E3%81%82")
     end
+  end
+
+  it "uses the destination authority as Host when forwarding an HTTP request" do
+    headers = HTTP::Headers.new
+    host : String? = nil
+    WebMock.stub(:get, /http:\/\/forward-destination\.test:8800\/path$/).to_return do |request|
+      host = request.headers["Host"]?
+      HTTP::Client::Response.new(200, "")
+    end
+    options = default_test_options
+    options.proxy = "http://proxy.test:3128"
+
+    Deadfinder::HttpClient.fetch(URI.parse("http://forward-destination.test:8800/path"), options, headers)
+
+    host.should eq "forward-destination.test:8800"
+    headers.has_key?("Host").should be_false
   end
 
   describe ".build_headers" do
