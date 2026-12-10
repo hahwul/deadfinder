@@ -1,16 +1,14 @@
 +++
 title = "DeadFinder"
-description = "Find dead (broken) links in web pages, URL lists, and sitemaps."
+description = "Find broken links in web pages, URL lists, and sitemaps."
 +++
 
-Find dead (broken) links in web pages, URL lists, and sitemaps. Fast native CLI written in Crystal with fiber-based concurrency.
+DeadFinder checks the links on a web page or across the pages in a URL list or sitemap.
 
-## Why DeadFinder
+## Scan results
 
-- **Fast**: fiber-based concurrent workers scan hundreds of links in parallel.
-- **Ergonomic**: one binary, no runtime dependencies.
-- **Structured output**: JSON / YAML / TOML / CSV / SARIF — or attach as a GitHub Action output.
-- **Coverage report**: track dead-link ratio per target with `--coverage`.
+- Save results as JSON, YAML, TOML, CSV, or SARIF.
+- Add `--coverage` to see the percentage of broken links on each page.
 
 ## Install
 
@@ -21,11 +19,11 @@ brew install deadfinder
 # Docker
 docker run ghcr.io/hahwul/deadfinder:latest deadfinder url https://example.com
 
-# Prebuilt binary — pick your platform on the Releases page
+# Prebuilt binaries are available on the Releases page
 # https://github.com/hahwul/deadfinder/releases/latest
 ```
 
-See [Installation](/docs/getting-started/installation/) for every channel (Nix, build from source, etc).
+For platform-specific packages, Nix, and source builds, see [Installation](/docs/getting-started/installation/).
 
 ## First scan
 
@@ -35,11 +33,11 @@ deadfinder sitemap https://your-site.example/sitemap.xml
 cat urls.txt | deadfinder pipe
 ```
 
-See [Quick Start](/docs/getting-started/quickstart/) for more.
+See [Quick Start](/docs/getting-started/quickstart/) for sample output and report commands.
 
 ## Continuous integration
 
-Run DeadFinder on every push via the official GitHub Action:
+Add this step to a GitHub Actions workflow to scan a sitemap.
 
 ```yaml
 - uses: hahwul/deadfinder@v2
@@ -48,8 +46,8 @@ Run DeadFinder on every push via the official GitHub Action:
     target: https://www.example.com/sitemap.xml
 ```
 
-See [GitHub Action](/docs/integration/github-action/) for the full input reference.
+See [GitHub Action](/docs/integration/github-action/) for inputs and how to read the scan results in another step.
 
 ---
 
-DeadFinder 2.0+ is written in Crystal. v1.x (Ruby gem) lives on the [`legacy/v1`](https://github.com/hahwul/deadfinder/tree/legacy/v1) branch and receives bug-fix updates only.
+DeadFinder 2.x is written in Crystal. The 1.x Ruby gem receives bug fixes on the [`legacy/v1`](https://github.com/hahwul/deadfinder/tree/legacy/v1) branch.

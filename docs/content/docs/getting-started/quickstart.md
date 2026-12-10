@@ -10,7 +10,7 @@ weight = 2
 deadfinder url https://www.example.com
 ```
 
-The terminal shows discovered links and any dead ones found (add `-v` to also log healthy links):
+The terminal shows how many links DeadFinder found and lists any broken links with their status. Add `-v` to log every checked link.
 
 ```
 ▶ Fetching https://www.example.com
@@ -19,11 +19,11 @@ The terminal shows discovered links and any dead ones found (add `-v` to also lo
   └── ● Task completed
 ```
 
-Exit code is `0` even when dead links exist — parse the output to make a build pass/fail decision.
+A completed scan exits with code `0` by default. Add `--fail-on-dead` to exit with code `2` when a link or a scan target is broken.
 
 ## Structured output
 
-Write JSON to a file:
+Use `-o` to write the report to a file. The default format is JSON.
 
 ```bash
 deadfinder url https://www.example.com -o output.json
@@ -38,7 +38,7 @@ cat output.json
 }
 ```
 
-YAML, TOML, CSV, and SARIF are available via `-f <format>`. See [Output formats](/docs/usage/output-formats/).
+Use `-f <format>` to select YAML, TOML, CSV, or SARIF. [Output formats](/docs/usage/output-formats/)
 
 ## Scan a sitemap
 
@@ -48,7 +48,7 @@ deadfinder sitemap https://www.example.com/sitemap.xml -o results.json
 
 ## Scan many URLs
 
-From a file:
+Put one URL per line in a file and pass the file to `deadfinder file`.
 
 ```bash
 cat > urls.txt <<'EOF'
@@ -59,7 +59,7 @@ EOF
 deadfinder file urls.txt -o results.json
 ```
 
-From STDIN:
+Use `deadfinder pipe` to read URLs from standard input.
 
 ```bash
 printf 'https://www.example.com\nhttps://docs.example.com\n' \
@@ -68,13 +68,13 @@ printf 'https://www.example.com\nhttps://docs.example.com\n' \
 
 ## Coverage report
 
-`--coverage` adds a per-target summary with dead-link percentage:
+`--coverage` adds statistics for each scanned page, including the percentage of broken links.
 
 ```bash
 deadfinder sitemap https://www.example.com/sitemap.xml --coverage -o results.json
 ```
 
-Optionally render a PNG chart:
+Use `--visualize` to save a PNG chart of the HTTP status codes.
 
 ```bash
 deadfinder sitemap https://www.example.com/sitemap.xml --coverage --visualize report.png

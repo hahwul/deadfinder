@@ -1,10 +1,8 @@
 +++
 title = "Installation"
-description = "Install DeadFinder via Homebrew, Chocolatey, Docker, prebuilt binary, Nix, or from source."
+description = "Install DeadFinder with a package manager, run it in Docker, download a binary, or build from source."
 weight = 1
 +++
-
-Pick the channel that fits your environment. All paths produce the same CLI.
 
 ## Homebrew (macOS / Linux)
 
@@ -18,11 +16,11 @@ brew install deadfinder
 choco install deadfinder
 ```
 
-The Chocolatey package starts with the first release after 2.1.0, when DeadFinder's Windows x86_64 build ships. Upgrade with `choco upgrade deadfinder -y`.
+Chocolatey packages require a release newer than 2.1.0 with a Windows x86_64 build. Upgrade an existing install with `choco upgrade deadfinder -y`.
 
 ## Docker
 
-Image: [`ghcr.io/hahwul/deadfinder`](https://github.com/hahwul/deadfinder/pkgs/container/deadfinder). Multi-arch (linux/amd64, linux/arm64).
+The Docker image supports `linux/amd64` and `linux/arm64`. [Container registry](https://github.com/hahwul/deadfinder/pkgs/container/deadfinder)
 
 ```bash
 docker run ghcr.io/hahwul/deadfinder:latest deadfinder url https://example.com
@@ -30,7 +28,7 @@ docker run ghcr.io/hahwul/deadfinder:latest deadfinder url https://example.com
 
 ## Prebuilt binary
 
-Download the archive for your platform from [Releases](https://github.com/hahwul/deadfinder/releases/latest) (a `.sha256` sidecar ships alongside each archive):
+Download the archive for your platform and its `.sha256` checksum file. [Latest release](https://github.com/hahwul/deadfinder/releases/latest)
 
 | OS | Arch | Asset |
 |---|---|---|
@@ -39,9 +37,9 @@ Download the archive for your platform from [Releases](https://github.com/hahwul
 | macOS | arm64 | `deadfinder-macos-arm64.tar.gz` |
 | Windows | x86_64 | `deadfinder-windows-x86_64.zip` (after 2.1.0) |
 
-> Intel macOS (`x86_64`) doesn't have a prebuilt binary — use `brew install deadfinder` (builds from source) or run the Apple Silicon binary under Rosetta.
+On an Intel Mac, use `brew install deadfinder` to build from source.
 
-Extract and put `deadfinder` on your `PATH`:
+Extract the archive and move the executable to a directory on your `PATH`. For example, on x86_64 Linux, run the following.
 
 ```bash
 curl -fsSL https://github.com/hahwul/deadfinder/releases/latest/download/deadfinder-linux-x86_64.tar.gz \
@@ -69,10 +67,10 @@ nix develop github:hahwul/deadfinder
 
 ## Build from source
 
-Prerequisites:
+Install these prerequisites before building.
 
-- Crystal >= 1.19.1
-- `cmake` — required by the `lexbor` HTML parser's postinstall step. Without it, `shards install` fails with `Error executing process: 'cmake': No such file or directory`.
+- Crystal 1.19.1 or later
+- `cmake` to build the `lexbor` HTML parser during `shards install`
 
 ```bash
 # macOS
@@ -85,7 +83,7 @@ sudo apt install crystal cmake
 sudo pacman -S crystal cmake
 ```
 
-Then build:
+Clone the repository, install the dependencies, and build the binary.
 
 ```bash
 git clone https://github.com/hahwul/deadfinder
@@ -94,7 +92,7 @@ shards install
 crystal build src/cli_main.cr -o deadfinder --release --no-debug
 ```
 
-Or use the [`justfile`](https://github.com/hahwul/deadfinder/blob/main/justfile) recipes:
+If you use `just`, run these recipes from the repository root. [justfile](https://github.com/hahwul/deadfinder/blob/main/justfile)
 
 ```bash
 just build        # release binary

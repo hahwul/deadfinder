@@ -5,5 +5,5 @@ weight = 3
 sort_by = "weight"
 +++
 
-- [GitHub Action](/docs/integration/github-action/) — official composite action that downloads the release binary and verifies its sha256.
-- [Docker](/docs/integration/docker/) — multi-arch image on a tiny Alpine base.
+- Run a scan in a workflow and pass the report to later steps. [GitHub Action](/docs/integration/github-action/)
+- Run DeadFinder in an Alpine container on x86_64 or ARM64. [Docker](/docs/integration/docker/)
