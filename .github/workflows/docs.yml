@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -30,6 +30,8 @@ jobs:
           build_only: true
 
   deploy:
+    permissions:
+      contents: write
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
