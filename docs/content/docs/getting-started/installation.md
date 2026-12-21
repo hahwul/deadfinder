@@ -1,4 +1,5 @@
 +++
+toc = true
 title = "Installation"
 description = "Install DeadFinder with a package manager, run it in Docker, download a binary, or build from source."
 weight = 1

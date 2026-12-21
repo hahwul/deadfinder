@@ -1,4 +1,5 @@
 +++
+toc = true
 title = "GitHub Action"
 description = "Run DeadFinder in GitHub Actions and use the scan report in later steps."
 weight = 1

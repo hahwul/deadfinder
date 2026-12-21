@@ -1,4 +1,5 @@
 +++
+toc = true
 title = "Output Formats"
 description = "JSON, YAML, TOML, CSV, SARIF, coverage reports, and PNG visualization."
 weight = 2

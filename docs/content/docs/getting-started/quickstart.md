@@ -1,4 +1,5 @@
 +++
+toc = true
 title = "Quick Start"
 description = "Run your first DeadFinder scan and read its output."
 weight = 2
@@ -12,14 +13,14 @@ deadfinder url https://www.example.com
 
 The terminal shows how many links DeadFinder found and lists any broken links with their status. Add `-v` to log every checked link.
 
-```
+```output
 ▶ Fetching https://www.example.com
   ● Discovered 12 URLs, currently checking them. [anchor:8 / link:4]
   ├── ✘ [404] https://www.example.com/old-page
   └── ● Task completed
 ```
 
-A completed scan exits with code `0` by default. Add `--fail-on-dead` to exit with code `2` when a link or a scan target is broken.
+> A completed scan exits with code `0` by default. Add `--fail-on-dead` to exit with code `2` when a link or a scan target is broken.
 
 ## Structured output
 

@@ -7,13 +7,6 @@ description = "Find broken links in web pages, URL lists, and sitemaps."
 base_url = "https://deadfinder.hahwul.com"
 
 # =============================================================================
-# Plugins
-# =============================================================================
-
-[plugins]
-processors = ["markdown"]
-
-# =============================================================================
 # Content Files
 # =============================================================================
 
@@ -26,8 +19,7 @@ allow_extensions = ["jpg", "jpeg", "png", "gif", "svg", "webp"]
 
 [highlight]
 enabled = true
-theme = "monokai"
-use_cdn = true
+mode = "server"
 
 # =============================================================================
 # Taxonomies
@@ -87,9 +79,9 @@ twitter_card = "summary_large_image"
 [og.auto_image]
 enabled = true
 format = "png"
-background = "#0a0f0a"
-text_color = "#e8ede8"
-accent_color = "#22c55e"
+background = "#080d0d"
+text_color = "#f2f7f6"
+accent_color = "#72f7ac"
 font_size = 52
 style = "dots"
 pattern_opacity = 0.12

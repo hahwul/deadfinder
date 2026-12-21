@@ -1,4 +1,5 @@
 +++
+toc = true
 title = "Filtering"
 description = "Filter links by URL, report redirects, or limit the number of pages scanned."
 weight = 3

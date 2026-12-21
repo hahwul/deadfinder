@@ -1,39 +1,16 @@
 +++
 title = "DeadFinder"
 description = "Find broken links in web pages, URL lists, and sitemaps."
+template = "index.html"
+
+[extra]
+examples = [
+  { label = "URL", icon = "globe", command = "deadfinder url https://www.example.com", checked = 12 },
+  { label = "Sitemap", icon = "network", command = "deadfinder sitemap https://www.example.com/sitemap.xml", checked = 48 },
+  { label = "File", icon = "file-text", command = "deadfinder file urls.txt", checked = 24 },
+  { label = "Pipe", icon = "terminal", command = "cat urls.txt | deadfinder pipe", checked = 24 }
+]
 +++
-
-DeadFinder checks the links on a web page or across the pages in a URL list or sitemap.
-
-## Scan results
-
-- Save results as JSON, YAML, TOML, CSV, or SARIF.
-- Add `--coverage` to see the percentage of broken links on each page.
-
-## Install
-
-```bash
-# Homebrew
-brew install deadfinder
-
-# Docker
-docker run ghcr.io/hahwul/deadfinder:latest deadfinder url https://example.com
-
-# Prebuilt binaries are available on the Releases page
-# https://github.com/hahwul/deadfinder/releases/latest
-```
-
-For platform-specific packages, Nix, and source builds, see [Installation](/docs/getting-started/installation/).
-
-## First scan
-
-```bash
-deadfinder url https://your-site.example
-deadfinder sitemap https://your-site.example/sitemap.xml
-cat urls.txt | deadfinder pipe
-```
-
-See [Quick Start](/docs/getting-started/quickstart/) for sample output and report commands.
 
 ## Continuous integration
 
