@@ -1,4 +1,5 @@
 +++
+toc = true
 title = "Subcommands"
 description = "Scan a web page, URL list, or sitemap, or generate shell completions."
 weight = 1

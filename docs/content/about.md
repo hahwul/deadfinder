@@ -1,4 +1,5 @@
 +++
+toc = true
 title = "About"
 description = "About DeadFinder"
 +++

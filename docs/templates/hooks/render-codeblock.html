@@ -1,0 +1,9 @@
+<div class="code-block{% if lang == 'output' %} sample{% endif %}">
+  {% if lang == "output" %}
+    <span class="caption">Sample output</span>
+    <pre><code>{% for line in code | split(pat="\n") %}{% if "✘" in line %}<span class="error">{{ line | safe }}</span>{% elif "Task completed" in line %}<span class="success">{{ line | safe }}</span>{% else %}{{ line | safe }}{% endif %}{% if not loop.last %}
+{% endif %}{% endfor %}</code></pre>
+  {% else %}
+    <pre><code{% if lang %} class="language-{{ lang }}"{% endif %}>{% if highlighted %}{{ highlighted | safe }}{% else %}{{ code | safe }}{% endif %}</code></pre>
+  {% endif %}
+</div>

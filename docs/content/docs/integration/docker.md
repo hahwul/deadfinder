@@ -1,4 +1,5 @@
 +++
+toc = true
 title = "Docker"
 description = "Run DeadFinder in Docker on x86_64 or ARM64."
 weight = 2

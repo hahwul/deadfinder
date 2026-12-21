@@ -1,0 +1,15 @@
+<nav class="sidebar" aria-label="Documentation">
+  {% set docs = get_section(path="docs") %}
+  {% for group in docs.subsections %}
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="{{ base_url }}/icons/ui.svg#{{ group.title | slugify }}"/></svg>
+        {{ group.title | escape }}
+      </h2>
+      <a href="{{ base_url }}{{ group.url }}"{% if page.url == group.url %} aria-current="page"{% endif %}>Overview</a>
+      {% for item in group.pages %}
+        <a href="{{ base_url }}{{ item.url }}"{% if page.url == item.url %} aria-current="page"{% endif %}>{{ item.title | escape }}</a>
+      {% endfor %}
+    </div>
+  {% endfor %}
+</nav>

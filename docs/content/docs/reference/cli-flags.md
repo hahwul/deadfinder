@@ -1,4 +1,5 @@
 +++
+toc = true
 title = "CLI Flags"
 description = "DeadFinder command-line options, defaults, and exit codes."
 weight = 1

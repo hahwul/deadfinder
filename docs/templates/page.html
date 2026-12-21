@@ -1,6 +1,30 @@
 {% include "header.html" %}
-      <article class="prose">
-        <h1>{{ page.title }}</h1>
-        {{ content }}
-      </article>
+<div class="wrap docs">
+  {% include "sidebar.html" %}
+  <main id="main" class="prose">
+    {% if page.ancestors %}
+      <nav class="crumb" aria-label="Breadcrumb">
+        {% for parent in page.ancestors if parent.url != page.url and parent.url != "/docs/" %}
+          <a href="{{ base_url }}{{ parent.url }}">{{ parent.title | escape }}</a>
+          <svg aria-hidden="true"><use href="{{ base_url }}/icons/ui.svg#chevron-right"/></svg>
+        {% endfor %}
+        <span aria-current="page">{{ page.title | escape }}</span>
+      </nav>
+    {% endif %}
+    <h1>{{ page.title | escape }}</h1>
+    {% if page.description %}<p class="lead">{{ page.description | escape }}</p>{% endif %}
+    {% if toc %}<details class="outline"><summary>On this page</summary>{{ toc | safe }}</details>{% endif %}
+    {{ content | safe }}
+    {% if section.list %}
+      <ul class="section-list">{{ section.list | safe }}</ul>
+      {{ pagination | safe }}
+    {% endif %}
+  </main>
+  {% if toc %}
+    <nav class="toc" aria-label="On this page">
+      <strong>On this page</strong>
+      {{ toc | safe }}
+    </nav>
+  {% endif %}
+</div>
 {% include "footer.html" %}

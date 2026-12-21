@@ -1,50 +1,15 @@
-    </div><!-- .main -->
-  </div><!-- .layout -->
-
-  <footer class="site-footer">
-    Powered by <a href="https://github.com/hahwul/hwaro" target="_blank" rel="noopener">Hwaro</a>
+  <footer class="wrap">
+    <a href="{{ base_url }}/about/">About DeadFinder</a>
+    <a href="https://github.com/hahwul/deadfinder/releases">Releases</a>
+    <a href="https://github.com/hahwul/hwaro">Powered by Hwaro</a>
   </footer>
-
-  {{ highlight_js }}
-  {{ auto_includes_js }}
-  <script src="{{ base_url }}/js/search.js" defer></script>
-
-  <script>
-    // Mobile sidebar toggle
-    const menuBtn = document.getElementById('menu-btn');
-    const sidebar = document.getElementById('sidebar');
-    const overlay = document.getElementById('sidebar-overlay');
-
-    if (menuBtn) {
-      menuBtn.addEventListener('click', () => {
-        sidebar.classList.toggle('open');
-        overlay.classList.toggle('open');
-      });
-    }
-    if (overlay) {
-      overlay.addEventListener('click', () => {
-        sidebar.classList.remove('open');
-        overlay.classList.remove('open');
-      });
-    }
-
-    // Highlight active sidebar link
-    const currentPath = window.location.pathname.replace(/\/$/, '') || '/';
-    document.querySelectorAll('.sidebar-nav a').forEach(link => {
-      const href = link.getAttribute('href').replace(/\/$/, '') || '/';
-      if (currentPath === href) {
-        link.classList.add('active');
-      }
-    });
-
-    // Collapsible sidebar sections
-    document.querySelectorAll('.sidebar-toggle').forEach(btn => {
-      btn.addEventListener('click', () => {
-        btn.classList.toggle('open');
-        const nested = btn.nextElementSibling;
-        if (nested) nested.style.display = nested.style.display === 'none' ? '' : 'none';
-      });
-    });
-  </script>
+  <template id="copy-button">
+    <button class="copy" aria-label="Copy code" title="Copy code">
+      <svg aria-hidden="true"><use href="{{ base_url }}/icons/ui.svg#copy"/></svg>
+    </button>
+  </template>
+  <div class="feedback" role="status"></div>
+  <script src="{{ base_url }}/js/site.js" defer></script>
+  <script src="{{ base_url }}/js/search.js" data-index="{{ base_url }}/search.json" defer></script>
 </body>
 </html>

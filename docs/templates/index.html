@@ -1,0 +1,75 @@
+{% include "header.html" %}
+<main id="main" class="home">
+  <div class="hero wrap">
+    <div>
+      <a class="eyebrow" href="https://github.com/hahwul/deadfinder/releases/latest">
+        Open source CLI <span>/</span> v2
+      </a>
+      <h1>Find broken links.<br><span>Before you ship.</span></h1>
+      <p>Check web pages, URL lists, and sitemaps from your terminal or in GitHub Actions.</p>
+      <div class="actions">
+        <a class="primary" href="{{ base_url }}/docs/getting-started/quickstart/">
+          Quick start <svg aria-hidden="true"><use href="{{ base_url }}/icons/ui.svg#arrow-right"/></svg>
+        </a>
+        <div class="command install"><code>brew install deadfinder</code></div>
+      </div>
+    </div>
+    <div class="radar">
+      <img src="{{ base_url }}/images/radar.svg" width="640" height="560" alt="">
+    </div>
+  </div>
+
+  <div class="wrap">
+    <section class="demo" aria-label="Example commands">
+      <div class="examples" role="group" aria-label="Input type">
+        {% for example in page.extra.examples %}
+          <button aria-pressed="{{ loop.first }}" aria-controls="sample-{{ loop.index }}">
+            <svg aria-hidden="true"><use href="{{ base_url }}/icons/ui.svg#{{ example.icon | escape }}"/></svg>
+            {{ example.label | escape }}
+          </button>
+        {% endfor %}
+        <span class="caption">Sample scan</span>
+      </div>
+      {% for example in page.extra.examples %}
+        <div class="scan" id="sample-{{ loop.index }}"{% if not loop.first %} hidden{% endif %}>
+          <div class="output">
+            <div class="command"><code>{{ example.command | escape }}</code></div>
+            <span class="success">●</span> Discovered {{ example.checked }} URLs<br>
+            <span class="error">✘ [404]</span> https://www.example.com/old-page
+          </div>
+          <div class="report">
+            <dl>
+              <div><dt>Checked</dt><dd>{{ example.checked }}</dd></div>
+              <div><dt>Healthy</dt><dd>{{ example.checked - 1 }}</dd></div>
+              <div><dt>Broken</dt><dd class="error">1</dd></div>
+            </dl>
+            <div class="meter" aria-hidden="true">{% for n in range(example.checked) %}<span></span>{% endfor %}</div>
+          </div>
+        </div>
+      {% endfor %}
+    </section>
+
+    <nav class="resources" aria-label="Guides">
+      <a href="{{ base_url }}/docs/getting-started/installation/">
+        <svg aria-hidden="true"><use href="{{ base_url }}/icons/ui.svg#download"/></svg>
+        Installation
+        <svg aria-hidden="true"><use href="{{ base_url }}/icons/ui.svg#arrow-up-right"/></svg>
+        <p>Choose a package, run Docker, or download a binary.</p>
+      </a>
+      <a href="{{ base_url }}/docs/usage/output-formats/">
+        <svg aria-hidden="true"><use href="{{ base_url }}/icons/ui.svg#braces"/></svg>
+        Output formats
+        <svg aria-hidden="true"><use href="{{ base_url }}/icons/ui.svg#arrow-up-right"/></svg>
+        <p>Save JSON, YAML, TOML, CSV, or SARIF. Add <code>--coverage</code> for per-page statistics.</p>
+      </a>
+      <a href="{{ base_url }}/docs/integration/github-action/">
+        <svg aria-hidden="true"><use href="{{ base_url }}/icons/ui.svg#integration"/></svg>
+        GitHub Action
+        <svg aria-hidden="true"><use href="{{ base_url }}/icons/ui.svg#arrow-up-right"/></svg>
+        <p>Check links as part of your workflow.</p>
+      </a>
+    </nav>
+    <div class="prose integration">{{ content | safe }}</div>
+  </div>
+</main>
+{% include "footer.html" %}
