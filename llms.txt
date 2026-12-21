@@ -1,0 +1,31 @@
+# DeadFinder
+
+> Find broken links in web pages, URL lists, and sitemaps.
+
+This is documentation for DeadFinder, an open-source CLI that finds broken links in web pages, URL lists, and sitemaps. Content is MIT-licensed.
+
+## Pages
+
+- [DeadFinder](https://deadfinder.hahwul.com/): Find broken links in web pages, URL lists, and sitemaps.
+- [About](https://deadfinder.hahwul.com/about/): About DeadFinder
+
+## Getting Started
+
+- [Installation](https://deadfinder.hahwul.com/docs/getting-started/installation/): Install DeadFinder with a package manager, run it in Docker, download a binary, or build from source.
+- [Quick Start](https://deadfinder.hahwul.com/docs/getting-started/quickstart/): Run your first DeadFinder scan and read its output.
+
+## Integration
+
+- [Docker](https://deadfinder.hahwul.com/docs/integration/docker/): Run DeadFinder in Docker on x86_64 or ARM64.
+- [GitHub Action](https://deadfinder.hahwul.com/docs/integration/github-action/): Run DeadFinder in GitHub Actions and use the scan report in later steps.
+
+## Reference
+
+- [CLI Flags](https://deadfinder.hahwul.com/docs/reference/cli-flags/): DeadFinder command-line options, defaults, and exit codes.
+
+## Usage
+
+- [Filtering](https://deadfinder.hahwul.com/docs/usage/filtering/): Filter links by URL, report redirects, or limit the number of pages scanned.
+- [Output Formats](https://deadfinder.hahwul.com/docs/usage/output-formats/): JSON, YAML, TOML, CSV, SARIF, coverage reports, and PNG visualization.
+- [Subcommands](https://deadfinder.hahwul.com/docs/usage/subcommands/): Scan a web page, URL list, or sitemap, or generate shell completions.
+

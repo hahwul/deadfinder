@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080d0d">
+  <meta name="description" content="JSON, YAML, TOML, CSV, SARIF, coverage reports, and PNG visualization.">
+  <title>Output Formats – DeadFinder</title>
+  <meta property="og:title" content="Output Formats">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://deadfinder.hahwul.com/docs/usage/output-formats/">
+  <meta property="og:description" content="JSON, YAML, TOML, CSV, SARIF, coverage reports, and PNG visualization.">
+  <meta property="og:image" content="https://deadfinder.hahwul.com/og-images/docs-usage-output-formats.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Output Formats">
+  <meta name="twitter:description" content="JSON, YAML, TOML, CSV, SARIF, coverage reports, and PNG visualization.">
+  <meta name="twitter:image" content="https://deadfinder.hahwul.com/og-images/docs-usage-output-formats.png">
+  <link rel="canonical" href="https://deadfinder.hahwul.com/docs/usage/output-formats/">
+  <link rel="icon" type="image/png" href="https://deadfinder.hahwul.com/icons/favicon-96x96.png" sizes="96x96">
+  <link rel="icon" type="image/svg+xml" href="https://deadfinder.hahwul.com/icons/favicon.svg">
+  <link rel="shortcut icon" href="https://deadfinder.hahwul.com/icons/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="https://deadfinder.hahwul.com/icons/apple-touch-icon.png">
+  <link rel="manifest" href="https://deadfinder.hahwul.com/icons/site.webmanifest">
+  <link rel="preload" href="https://deadfinder.hahwul.com/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="https://deadfinder.hahwul.com/css/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="wrap">
+      <a class="brand" href="https://deadfinder.hahwul.com/">
+        <img src="https://deadfinder.hahwul.com/images/deadfinder.webp" width="52" height="52" alt="">
+        DeadFinder
+      </a>
+      <nav aria-label="Primary">
+        <a href="https://deadfinder.hahwul.com/docs/" class="current">Documentation</a>
+        <a href="https://deadfinder.hahwul.com/docs/reference/cli-flags/">CLI Reference</a>
+        <a href="https://deadfinder.hahwul.com/docs/integration/github-action/">GitHub Action</a>
+      </nav>
+      <button class="search" data-search-trigger aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog">
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#search"/></svg>
+        <span>Search docs</span><kbd>⌘ K</kbd>
+      </button>
+      <a class="github" href="https://github.com/hahwul/deadfinder" aria-label="GitHub repository">
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#github"/></svg>
+        <span>GitHub</span>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#arrow-up-right"/></svg>
+      </a>
+      <button class="menu" aria-label="Open navigation" aria-haspopup="dialog">
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#menu"/></svg>
+      </button>
+    </div>
+  </header>
+  <dialog id="navigation" aria-label="Navigation">
+    <div class="dialog-heading">
+      <a href="https://deadfinder.hahwul.com/docs/">Documentation</a>
+      <form method="dialog"><button aria-label="Close navigation"><svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#x"/></svg></button></form>
+    </div>
+    <nav class="sidebar" aria-label="Documentation">
+  
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#getting-started"/></svg>
+        Getting Started
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/getting-started/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/getting-started/installation/">Installation</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/getting-started/quickstart/">Quick Start</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#usage"/></svg>
+        Usage
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/usage/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/subcommands/">Subcommands</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/output-formats/" aria-current="page">Output Formats</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/filtering/">Filtering</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#integration"/></svg>
+        Integration
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/integration/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/integration/github-action/">GitHub Action</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/integration/docker/">Docker</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#reference"/></svg>
+        Reference
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/reference/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/reference/cli-flags/">CLI Flags</a>
+      
+    </div>
+  
+</nav>
+    <a href="https://deadfinder.hahwul.com/about/">About DeadFinder</a>
+  </dialog>
+<div class="wrap docs">
+  <nav class="sidebar" aria-label="Documentation">
+  
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#getting-started"/></svg>
+        Getting Started
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/getting-started/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/getting-started/installation/">Installation</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/getting-started/quickstart/">Quick Start</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#usage"/></svg>
+        Usage
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/usage/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/subcommands/">Subcommands</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/output-formats/" aria-current="page">Output Formats</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/filtering/">Filtering</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#integration"/></svg>
+        Integration
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/integration/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/integration/github-action/">GitHub Action</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/integration/docker/">Docker</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#reference"/></svg>
+        Reference
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/reference/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/reference/cli-flags/">CLI Flags</a>
+      
+    </div>
+  
+</nav>
+  <main id="main" class="prose">
+    
+      <nav class="crumb" aria-label="Breadcrumb">
+        
+          <a href="https://deadfinder.hahwul.com/docs/usage/">Usage</a>
+          <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#chevron-right"/></svg>
+        
+        <span aria-current="page">Output Formats</span>
+      </nav>
+    
+    <h1>Output Formats</h1>
+    <p class="lead">JSON, YAML, TOML, CSV, SARIF, coverage reports, and PNG visualization.</p>
+    <details class="outline"><summary>On this page</summary><ul><li><a href="#report-structure">Report structure</a></li><li><a href="#coverage-mode">Coverage mode</a></li><li><a href="#sarif">SARIF</a></li><li><a href="#png-visualization">PNG visualization</a></li><li><a href="#stdout-vs-file">Stdout vs file</a></li></ul></details>
+    <p>Use <code>-o &lt;FILE&gt;</code> to write a report to a file or <code>-o -</code> to send it to standard output. Use <code>-f &lt;format&gt;</code> to choose the format.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Format</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-f json</code> (default)</td>
+<td>Indented JSON</td>
+</tr>
+<tr>
+<td><code>-f yaml</code> / <code>-f yml</code></td>
+<td>YAML</td>
+</tr>
+<tr>
+<td><code>-f toml</code></td>
+<td>TOML</td>
+</tr>
+<tr>
+<td><code>-f csv</code></td>
+<td>CSV with <code>target,url</code> columns</td>
+</tr>
+<tr>
+<td><code>-f sarif</code></td>
+<td>SARIF 2.1.0 JSON</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="report-structure">Report structure</h2>
+<p>JSON, YAML, and TOML map each target URL to the list of broken links found on that page. Here is a JSON example.</p>
+<div class="code-block">
+  
+    <pre><code class="language-json"><span class="hljs-punctuation">{</span>
+  <span class="hljs-name">&quot;https://www.example.com&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">[</span>
+    <span class="hljs-string">&quot;https://www.example.com/broken-link-1&quot;</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-string">&quot;https://www.example.com/broken-link-2&quot;</span>
+  <span class="hljs-punctuation">]</span>
+<span class="hljs-punctuation">}</span>
+</code></pre>
+  
+</div>
+<p>CSV puts each target and broken link on its own row.</p>
+<div class="code-block">
+  
+    <pre><code class="language-csv"><span class="hljs-string">target</span><span class="hljs-punctuation">,</span><span class="hljs-string">url</span><span class="hljs-punctuation">
+</span><span class="hljs-string">https://www.example.com</span><span class="hljs-punctuation">,</span><span class="hljs-string">https://www.example.com/broken-link-1</span><span class="hljs-punctuation">
+</span><span class="hljs-string">https://www.example.com</span><span class="hljs-punctuation">,</span><span class="hljs-string">https://www.example.com/broken-link-2</span><span class="hljs-punctuation">
+</span></code></pre>
+  
+</div>
+<h2 id="coverage-mode">Coverage mode</h2>
+<p>Add <code>--coverage</code> to include the number of links tested, the percentage of broken links, and counts by HTTP status. In JSON, the links appear under <code>dead_links</code> and the statistics appear under <code>coverage</code>.</p>
+<div class="code-block">
+  
+    <pre><code class="language-bash">deadfinder sitemap https://www.example.com/sitemap.xml --coverage -o out.json
+</code></pre>
+  
+</div>
+<div class="code-block">
+  
+    <pre><code class="language-json"><span class="hljs-punctuation">{</span>
+  <span class="hljs-name">&quot;dead_links&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
+    <span class="hljs-name">&quot;https://www.example.com&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">[</span>
+      <span class="hljs-string">&quot;https://www.example.com/broken-link-1&quot;</span><span class="hljs-punctuation">,</span>
+      <span class="hljs-string">&quot;https://www.example.com/broken-link-2&quot;</span>
+    <span class="hljs-punctuation">]</span>
+  <span class="hljs-punctuation">},</span>
+  <span class="hljs-name">&quot;coverage&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
+    <span class="hljs-name">&quot;targets&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
+      <span class="hljs-name">&quot;https://www.example.com&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
+        <span class="hljs-name">&quot;total_tested&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">10</span><span class="hljs-punctuation">,</span>
+        <span class="hljs-name">&quot;dead_links&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">2</span><span class="hljs-punctuation">,</span>
+        <span class="hljs-name">&quot;coverage_percentage&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">20.0</span><span class="hljs-punctuation">,</span>
+        <span class="hljs-name">&quot;dead_link_percentage&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">20.0</span><span class="hljs-punctuation">,</span>
+        <span class="hljs-name">&quot;status_counts&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span><span class="hljs-name">&quot;200&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">8</span><span class="hljs-punctuation">,</span> <span class="hljs-name">&quot;404&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">1</span><span class="hljs-punctuation">,</span> <span class="hljs-name">&quot;500&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">1</span><span class="hljs-punctuation">}</span>
+      <span class="hljs-punctuation">}</span>
+    <span class="hljs-punctuation">},</span>
+    <span class="hljs-name">&quot;summary&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
+      <span class="hljs-name">&quot;total_tested&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">10</span><span class="hljs-punctuation">,</span>
+      <span class="hljs-name">&quot;total_dead&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">2</span><span class="hljs-punctuation">,</span>
+      <span class="hljs-name">&quot;overall_coverage_percentage&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">20.0</span><span class="hljs-punctuation">,</span>
+      <span class="hljs-name">&quot;overall_dead_link_percentage&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">20.0</span><span class="hljs-punctuation">,</span>
+      <span class="hljs-name">&quot;overall_status_counts&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span><span class="hljs-name">&quot;200&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">8</span><span class="hljs-punctuation">,</span> <span class="hljs-name">&quot;404&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">1</span><span class="hljs-punctuation">,</span> <span class="hljs-name">&quot;500&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">1</span><span class="hljs-punctuation">}</span>
+    <span class="hljs-punctuation">}</span>
+  <span class="hljs-punctuation">}</span>
+<span class="hljs-punctuation">}</span>
+</code></pre>
+  
+</div>
+<h2 id="sarif">SARIF</h2>
+<p>Use <code>-f sarif</code> to write a report you can upload to GitHub code scanning with <code>github/codeql-action/upload-sarif</code>. <a href="https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html">SARIF 2.1.0 specification</a></p>
+<div class="code-block">
+  
+    <pre><code class="language-bash">deadfinder sitemap https://www.example.com/sitemap.xml -f sarif -o deadfinder.sarif
+</code></pre>
+  
+</div>
+<p>Each <code>DEAD_LINK</code> result uses the broken URL as its primary location and lists the page that links to it as a related location. Broken or unreachable scan targets use the <code>DEAD_TARGET</code> rule.</p>
+<h2 id="png-visualization">PNG visualization</h2>
+<div class="code-block">
+  
+    <pre><code class="language-bash">deadfinder sitemap https://www.example.com/sitemap.xml --visualize report.png
+</code></pre>
+  
+</div>
+<p><code>--visualize</code> enables coverage and saves a stacked bar chart of status codes for each target.</p>
+<h2 id="stdout-vs-file">Stdout vs file</h2>
+<p>The scan log goes to standard output by default. When you use <code>-o -</code>, the report goes to standard output and the log goes to standard error. Use <code>-s</code> or <code>--silent</code> to hide the scan log.</p>
+<div class="code-block">
+  
+    <pre><code class="language-bash">deadfinder url https://www.example.com -o out.json -s
+</code></pre>
+  
+</div>
+
+    
+  </main>
+  
+    <nav class="toc" aria-label="On this page">
+      <strong>On this page</strong>
+      <ul><li><a href="#report-structure">Report structure</a></li><li><a href="#coverage-mode">Coverage mode</a></li><li><a href="#sarif">SARIF</a></li><li><a href="#png-visualization">PNG visualization</a></li><li><a href="#stdout-vs-file">Stdout vs file</a></li></ul>
+    </nav>
+  
+</div>
+  <footer class="wrap">
+    <a href="https://deadfinder.hahwul.com/about/">About DeadFinder</a>
+    <a href="https://github.com/hahwul/deadfinder/releases">Releases</a>
+    <a href="https://github.com/hahwul/hwaro">Powered by Hwaro</a>
+  </footer>
+  <template id="copy-button">
+    <button class="copy" aria-label="Copy code" title="Copy code">
+      <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#copy"/></svg>
+    </button>
+  </template>
+  <div class="feedback" role="status"></div>
+  <script src="https://deadfinder.hahwul.com/js/site.js" defer></script>
+  <script src="https://deadfinder.hahwul.com/js/search.js" data-index="https://deadfinder.hahwul.com/search.json" defer></script>
+</body>
+</html>

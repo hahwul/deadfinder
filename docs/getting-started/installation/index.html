@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080d0d">
+  <meta name="description" content="Install DeadFinder with a package manager, run it in Docker, download a binary, or build from source.">
+  <title>Installation – DeadFinder</title>
+  <meta property="og:title" content="Installation">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://deadfinder.hahwul.com/docs/getting-started/installation/">
+  <meta property="og:description" content="Install DeadFinder with a package manager, run it in Docker, download a binary, or build from source.">
+  <meta property="og:image" content="https://deadfinder.hahwul.com/og-images/docs-getting-started-installation.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Installation">
+  <meta name="twitter:description" content="Install DeadFinder with a package manager, run it in Docker, download a binary, or build from source.">
+  <meta name="twitter:image" content="https://deadfinder.hahwul.com/og-images/docs-getting-started-installation.png">
+  <link rel="canonical" href="https://deadfinder.hahwul.com/docs/getting-started/installation/">
+  <link rel="icon" type="image/png" href="https://deadfinder.hahwul.com/icons/favicon-96x96.png" sizes="96x96">
+  <link rel="icon" type="image/svg+xml" href="https://deadfinder.hahwul.com/icons/favicon.svg">
+  <link rel="shortcut icon" href="https://deadfinder.hahwul.com/icons/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="https://deadfinder.hahwul.com/icons/apple-touch-icon.png">
+  <link rel="manifest" href="https://deadfinder.hahwul.com/icons/site.webmanifest">
+  <link rel="preload" href="https://deadfinder.hahwul.com/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="https://deadfinder.hahwul.com/css/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="wrap">
+      <a class="brand" href="https://deadfinder.hahwul.com/">
+        <img src="https://deadfinder.hahwul.com/images/deadfinder.webp" width="52" height="52" alt="">
+        DeadFinder
+      </a>
+      <nav aria-label="Primary">
+        <a href="https://deadfinder.hahwul.com/docs/" class="current">Documentation</a>
+        <a href="https://deadfinder.hahwul.com/docs/reference/cli-flags/">CLI Reference</a>
+        <a href="https://deadfinder.hahwul.com/docs/integration/github-action/">GitHub Action</a>
+      </nav>
+      <button class="search" data-search-trigger aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog">
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#search"/></svg>
+        <span>Search docs</span><kbd>⌘ K</kbd>
+      </button>
+      <a class="github" href="https://github.com/hahwul/deadfinder" aria-label="GitHub repository">
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#github"/></svg>
+        <span>GitHub</span>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#arrow-up-right"/></svg>
+      </a>
+      <button class="menu" aria-label="Open navigation" aria-haspopup="dialog">
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#menu"/></svg>
+      </button>
+    </div>
+  </header>
+  <dialog id="navigation" aria-label="Navigation">
+    <div class="dialog-heading">
+      <a href="https://deadfinder.hahwul.com/docs/">Documentation</a>
+      <form method="dialog"><button aria-label="Close navigation"><svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#x"/></svg></button></form>
+    </div>
+    <nav class="sidebar" aria-label="Documentation">
+  
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#getting-started"/></svg>
+        Getting Started
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/getting-started/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/getting-started/installation/" aria-current="page">Installation</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/getting-started/quickstart/">Quick Start</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#usage"/></svg>
+        Usage
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/usage/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/subcommands/">Subcommands</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/output-formats/">Output Formats</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/filtering/">Filtering</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#integration"/></svg>
+        Integration
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/integration/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/integration/github-action/">GitHub Action</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/integration/docker/">Docker</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#reference"/></svg>
+        Reference
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/reference/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/reference/cli-flags/">CLI Flags</a>
+      
+    </div>
+  
+</nav>
+    <a href="https://deadfinder.hahwul.com/about/">About DeadFinder</a>
+  </dialog>
+<div class="wrap docs">
+  <nav class="sidebar" aria-label="Documentation">
+  
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#getting-started"/></svg>
+        Getting Started
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/getting-started/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/getting-started/installation/" aria-current="page">Installation</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/getting-started/quickstart/">Quick Start</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#usage"/></svg>
+        Usage
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/usage/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/subcommands/">Subcommands</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/output-formats/">Output Formats</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/filtering/">Filtering</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#integration"/></svg>
+        Integration
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/integration/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/integration/github-action/">GitHub Action</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/integration/docker/">Docker</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#reference"/></svg>
+        Reference
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/reference/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/reference/cli-flags/">CLI Flags</a>
+      
+    </div>
+  
+</nav>
+  <main id="main" class="prose">
+    
+      <nav class="crumb" aria-label="Breadcrumb">
+        
+          <a href="https://deadfinder.hahwul.com/docs/getting-started/">Getting Started</a>
+          <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#chevron-right"/></svg>
+        
+        <span aria-current="page">Installation</span>
+      </nav>
+    
+    <h1>Installation</h1>
+    <p class="lead">Install DeadFinder with a package manager, run it in Docker, download a binary, or build from source.</p>
+    <details class="outline"><summary>On this page</summary><ul><li><a href="#homebrew-macos-linux">Homebrew (macOS / Linux)</a></li><li><a href="#chocolatey-windows">Chocolatey (Windows)</a></li><li><a href="#docker">Docker</a></li><li><a href="#prebuilt-binary">Prebuilt binary</a></li><li><a href="#linux-package-managers">Linux package managers</a></li><li><a href="#nix">Nix</a></li><li><a href="#build-from-source">Build from source</a></li></ul></details>
+    <h2 id="homebrew-macos-linux">Homebrew (macOS / Linux)</h2>
+<div class="code-block">
+  
+    <pre><code class="language-bash">brew install deadfinder
+</code></pre>
+  
+</div>
+<h2 id="chocolatey-windows">Chocolatey (Windows)</h2>
+<div class="code-block">
+  
+    <pre><code class="language-powershell">choco install deadfinder
+</code></pre>
+  
+</div>
+<p>Chocolatey packages require a release newer than 2.1.0 with a Windows x86_64 build. Upgrade an existing install with <code>choco upgrade deadfinder -y</code>.</p>
+<h2 id="docker">Docker</h2>
+<p>The Docker image supports <code>linux/amd64</code> and <code>linux/arm64</code>. <a href="https://github.com/hahwul/deadfinder/pkgs/container/deadfinder">Container registry</a></p>
+<div class="code-block">
+  
+    <pre><code class="language-bash">docker run ghcr.io/hahwul/deadfinder:latest deadfinder url https://example.com
+</code></pre>
+  
+</div>
+<h2 id="prebuilt-binary">Prebuilt binary</h2>
+<p>Download the archive for your platform and its <code>.sha256</code> checksum file. <a href="https://github.com/hahwul/deadfinder/releases/latest">Latest release</a></p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>OS</th>
+<th>Arch</th>
+<th>Asset</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Linux</td>
+<td>x86_64</td>
+<td><code>deadfinder-linux-x86_64.tar.gz</code></td>
+</tr>
+<tr>
+<td>Linux</td>
+<td>aarch64</td>
+<td><code>deadfinder-linux-aarch64.tar.gz</code></td>
+</tr>
+<tr>
+<td>macOS</td>
+<td>arm64</td>
+<td><code>deadfinder-macos-arm64.tar.gz</code></td>
+</tr>
+<tr>
+<td>Windows</td>
+<td>x86_64</td>
+<td><code>deadfinder-windows-x86_64.zip</code> (after 2.1.0)</td>
+</tr>
+</tbody>
+</table></div>
+<p>On an Intel Mac, use <code>brew install deadfinder</code> to build from source.</p>
+<p>Extract the archive and move the executable to a directory on your <code>PATH</code>. For example, on x86_64 Linux, run the following.</p>
+<div class="code-block">
+  
+    <pre><code class="language-bash">curl -fsSL https://github.com/hahwul/deadfinder/releases/latest/download/deadfinder-linux-x86_64.tar.gz <span class="hljs-string">\
+</span>  <span class="hljs-punctuation">|</span> tar xz
+sudo mv deadfinder /usr/local/bin/
+</code></pre>
+  
+</div>
+<h2 id="linux-package-managers">Linux package managers</h2>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Distro</th>
+<th>Package</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Debian / Ubuntu</td>
+<td><code>deadfinder_X.Y.Z_{amd64,arm64}.deb</code> from Releases</td>
+</tr>
+<tr>
+<td>RHEL / Fedora</td>
+<td><code>deadfinder-X.Y.Z.{x86_64,aarch64}.rpm</code> from Releases</td>
+</tr>
+<tr>
+<td>Alpine</td>
+<td><code>deadfinder-X.Y.Z-{x86_64,aarch64}.apk</code> from Releases</td>
+</tr>
+<tr>
+<td>Arch Linux</td>
+<td><code>yay -S deadfinder</code> (AUR)</td>
+</tr>
+<tr>
+<td>Snap</td>
+<td><code>sudo snap install deadfinder</code></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="nix">Nix</h2>
+<div class="code-block">
+  
+    <pre><code class="language-bash">nix run github:hahwul/deadfinder
+nix profile install github:hahwul/deadfinder
+nix develop github:hahwul/deadfinder
+</code></pre>
+  
+</div>
+<h2 id="build-from-source">Build from source</h2>
+<p>Install these prerequisites before building.</p>
+<ul>
+<li>Crystal 1.19.1 or later</li>
+<li><code>cmake</code> to build the <code>lexbor</code> HTML parser during <code>shards install</code></li>
+</ul>
+<div class="code-block">
+  
+    <pre><code class="language-bash"><span class="hljs-comment"># macOS</span>
+brew install crystal cmake
+
+<span class="hljs-comment"># Debian / Ubuntu</span>
+sudo apt install crystal cmake
+
+<span class="hljs-comment"># Arch Linux</span>
+sudo pacman -S crystal cmake
+</code></pre>
+  
+</div>
+<p>Clone the repository, install the dependencies, and build the binary.</p>
+<div class="code-block">
+  
+    <pre><code class="language-bash">git clone https://github.com/hahwul/deadfinder
+<span class="hljs-built_in">cd</span> deadfinder
+shards install
+crystal build src/cli_main.cr -o deadfinder --release --no-debug
+</code></pre>
+  
+</div>
+<p>If you use <code>just</code>, run these recipes from the repository root. <a href="https://github.com/hahwul/deadfinder/blob/main/justfile">justfile</a></p>
+<div class="code-block">
+  
+    <pre><code class="language-bash">just build        <span class="hljs-comment"># release binary</span>
+just build-debug  <span class="hljs-comment"># fast debug build</span>
+just <span class="hljs-built_in">test</span>         <span class="hljs-comment"># run specs</span>
+</code></pre>
+  
+</div>
+
+    
+  </main>
+  
+    <nav class="toc" aria-label="On this page">
+      <strong>On this page</strong>
+      <ul><li><a href="#homebrew-macos-linux">Homebrew (macOS / Linux)</a></li><li><a href="#chocolatey-windows">Chocolatey (Windows)</a></li><li><a href="#docker">Docker</a></li><li><a href="#prebuilt-binary">Prebuilt binary</a></li><li><a href="#linux-package-managers">Linux package managers</a></li><li><a href="#nix">Nix</a></li><li><a href="#build-from-source">Build from source</a></li></ul>
+    </nav>
+  
+</div>
+  <footer class="wrap">
+    <a href="https://deadfinder.hahwul.com/about/">About DeadFinder</a>
+    <a href="https://github.com/hahwul/deadfinder/releases">Releases</a>
+    <a href="https://github.com/hahwul/hwaro">Powered by Hwaro</a>
+  </footer>
+  <template id="copy-button">
+    <button class="copy" aria-label="Copy code" title="Copy code">
+      <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#copy"/></svg>
+    </button>
+  </template>
+  <div class="feedback" role="status"></div>
+  <script src="https://deadfinder.hahwul.com/js/site.js" defer></script>
+  <script src="https://deadfinder.hahwul.com/js/search.js" data-index="https://deadfinder.hahwul.com/search.json" defer></script>
+</body>
+</html>

@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080d0d">
+  <meta name="description" content="Run DeadFinder in GitHub Actions and use the scan report in later steps.">
+  <title>GitHub Action – DeadFinder</title>
+  <meta property="og:title" content="GitHub Action">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://deadfinder.hahwul.com/docs/integration/github-action/">
+  <meta property="og:description" content="Run DeadFinder in GitHub Actions and use the scan report in later steps.">
+  <meta property="og:image" content="https://deadfinder.hahwul.com/og-images/docs-integration-github-action.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="GitHub Action">
+  <meta name="twitter:description" content="Run DeadFinder in GitHub Actions and use the scan report in later steps.">
+  <meta name="twitter:image" content="https://deadfinder.hahwul.com/og-images/docs-integration-github-action.png">
+  <link rel="canonical" href="https://deadfinder.hahwul.com/docs/integration/github-action/">
+  <link rel="icon" type="image/png" href="https://deadfinder.hahwul.com/icons/favicon-96x96.png" sizes="96x96">
+  <link rel="icon" type="image/svg+xml" href="https://deadfinder.hahwul.com/icons/favicon.svg">
+  <link rel="shortcut icon" href="https://deadfinder.hahwul.com/icons/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="https://deadfinder.hahwul.com/icons/apple-touch-icon.png">
+  <link rel="manifest" href="https://deadfinder.hahwul.com/icons/site.webmanifest">
+  <link rel="preload" href="https://deadfinder.hahwul.com/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="https://deadfinder.hahwul.com/css/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="wrap">
+      <a class="brand" href="https://deadfinder.hahwul.com/">
+        <img src="https://deadfinder.hahwul.com/images/deadfinder.webp" width="52" height="52" alt="">
+        DeadFinder
+      </a>
+      <nav aria-label="Primary">
+        <a href="https://deadfinder.hahwul.com/docs/" class="current">Documentation</a>
+        <a href="https://deadfinder.hahwul.com/docs/reference/cli-flags/">CLI Reference</a>
+        <a href="https://deadfinder.hahwul.com/docs/integration/github-action/">GitHub Action</a>
+      </nav>
+      <button class="search" data-search-trigger aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog">
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#search"/></svg>
+        <span>Search docs</span><kbd>⌘ K</kbd>
+      </button>
+      <a class="github" href="https://github.com/hahwul/deadfinder" aria-label="GitHub repository">
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#github"/></svg>
+        <span>GitHub</span>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#arrow-up-right"/></svg>
+      </a>
+      <button class="menu" aria-label="Open navigation" aria-haspopup="dialog">
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#menu"/></svg>
+      </button>
+    </div>
+  </header>
+  <dialog id="navigation" aria-label="Navigation">
+    <div class="dialog-heading">
+      <a href="https://deadfinder.hahwul.com/docs/">Documentation</a>
+      <form method="dialog"><button aria-label="Close navigation"><svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#x"/></svg></button></form>
+    </div>
+    <nav class="sidebar" aria-label="Documentation">
+  
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#getting-started"/></svg>
+        Getting Started
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/getting-started/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/getting-started/installation/">Installation</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/getting-started/quickstart/">Quick Start</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#usage"/></svg>
+        Usage
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/usage/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/subcommands/">Subcommands</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/output-formats/">Output Formats</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/filtering/">Filtering</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#integration"/></svg>
+        Integration
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/integration/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/integration/github-action/" aria-current="page">GitHub Action</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/integration/docker/">Docker</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#reference"/></svg>
+        Reference
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/reference/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/reference/cli-flags/">CLI Flags</a>
+      
+    </div>
+  
+</nav>
+    <a href="https://deadfinder.hahwul.com/about/">About DeadFinder</a>
+  </dialog>
+<div class="wrap docs">
+  <nav class="sidebar" aria-label="Documentation">
+  
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#getting-started"/></svg>
+        Getting Started
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/getting-started/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/getting-started/installation/">Installation</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/getting-started/quickstart/">Quick Start</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#usage"/></svg>
+        Usage
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/usage/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/subcommands/">Subcommands</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/output-formats/">Output Formats</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/filtering/">Filtering</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#integration"/></svg>
+        Integration
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/integration/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/integration/github-action/" aria-current="page">GitHub Action</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/integration/docker/">Docker</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#reference"/></svg>
+        Reference
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/reference/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/reference/cli-flags/">CLI Flags</a>
+      
+    </div>
+  
+</nav>
+  <main id="main" class="prose">
+    
+      <nav class="crumb" aria-label="Breadcrumb">
+        
+          <a href="https://deadfinder.hahwul.com/docs/integration/">Integration</a>
+          <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#chevron-right"/></svg>
+        
+        <span aria-current="page">GitHub Action</span>
+      </nav>
+    
+    <h1>GitHub Action</h1>
+    <p class="lead">Run DeadFinder in GitHub Actions and use the scan report in later steps.</p>
+    <details class="outline"><summary>On this page</summary><ul><li><a href="#pin-a-version">Pin a version</a></li><li><a href="#scan-a-sitemap">Scan a sitemap</a></li><li><a href="#inputs">Inputs</a></li><li><a href="#outputs">Outputs</a></li><li><a href="#migrating-from-v1">Migrating from v1</a></li></ul></details>
+    <p>The <code>hahwul/deadfinder</code> composite action runs on Linux (x86_64 and ARM64) and Apple Silicon macOS runners such as <code>macos-latest</code>. It downloads the DeadFinder binary for the runner, verifies the SHA-256 checksum, and runs the scan.</p>
+<h2 id="pin-a-version">Pin a version</h2>
+<p>Use a release tag in <code>uses</code>. The <code>@v2</code> tag follows 2.x releases. A specific release tag pins the action itself.</p>
+<div class="code-block">
+  
+    <pre><code class="language-yaml">- <span class="hljs-name">uses</span><span class="hljs-punctuation">:</span> <span class="hljs-literal">hahwul/deadfinder@v2</span>
+<span class="hljs-comment"># or</span>
+- <span class="hljs-name">uses</span><span class="hljs-punctuation">:</span> <span class="hljs-literal">hahwul/deadfinder@2.1.0</span>
+</code></pre>
+  
+</div>
+<p>The action downloads the latest DeadFinder binary by default. Set <code>version</code> to pin the binary separately.</p>
+<div class="code-block">
+  
+    <pre><code class="language-yaml">- <span class="hljs-name">uses</span><span class="hljs-punctuation">:</span> <span class="hljs-literal">hahwul/deadfinder@v2</span>
+  <span class="hljs-name">with</span><span class="hljs-punctuation">:</span>
+    <span class="hljs-name">version</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;2.1.0&quot;</span>
+</code></pre>
+  
+</div>
+<h2 id="scan-a-sitemap">Scan a sitemap</h2>
+<div class="code-block">
+  
+    <pre><code class="language-yaml"><span class="hljs-name">steps</span><span class="hljs-punctuation">:</span>
+  - <span class="hljs-name">name</span><span class="hljs-punctuation">:</span> <span class="hljs-literal">Run DeadFinder</span>
+    <span class="hljs-name">uses</span><span class="hljs-punctuation">:</span> <span class="hljs-literal">hahwul/deadfinder@v2</span>
+    <span class="hljs-name">id</span><span class="hljs-punctuation">:</span> <span class="hljs-literal">scan</span>
+    <span class="hljs-name">with</span><span class="hljs-punctuation">:</span>
+      <span class="hljs-name">command</span><span class="hljs-punctuation">:</span> <span class="hljs-literal">sitemap</span>
+      <span class="hljs-name">target</span><span class="hljs-punctuation">:</span> <span class="hljs-literal">https://www.example.com/sitemap.xml</span>
+
+  - <span class="hljs-name">name</span><span class="hljs-punctuation">:</span> <span class="hljs-literal">Print the JSON report</span>
+    <span class="hljs-name">env</span><span class="hljs-punctuation">:</span>
+      <span class="hljs-name">SCAN_REPORT</span><span class="hljs-punctuation">:</span> <span class="hljs-literal">${{ steps.scan.outputs.output }}</span>
+    <span class="hljs-name">run</span><span class="hljs-punctuation">:</span> <span class="hljs-literal">printf &#39;%s\n&#39; &quot;$SCAN_REPORT&quot; | jq &#39;.&#39;</span>
+</code></pre>
+  
+</div>
+<h2 id="inputs">Inputs</h2>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Input</th>
+<th>Required</th>
+<th>Default</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>command</code></td>
+<td>✓</td>
+<td>—</td>
+<td><code>url</code>, <code>file</code>, or <code>sitemap</code>. The action passes <code>target</code> as a command-line argument.</td>
+</tr>
+<tr>
+<td><code>target</code></td>
+<td>✓</td>
+<td>—</td>
+<td>URL, file path, or sitemap URL</td>
+</tr>
+<tr>
+<td><code>version</code></td>
+<td></td>
+<td><code>latest</code></td>
+<td>Release tag for the DeadFinder binary</td>
+</tr>
+<tr>
+<td><code>timeout</code></td>
+<td></td>
+<td><code>10</code></td>
+<td>Request timeout in seconds</td>
+</tr>
+<tr>
+<td><code>concurrency</code></td>
+<td></td>
+<td><code>50</code></td>
+<td>Maximum number of HTTP requests in progress at once</td>
+</tr>
+<tr>
+<td><code>silent</code></td>
+<td></td>
+<td><code>false</code></td>
+<td>Suppress scan logs</td>
+</tr>
+<tr>
+<td><code>verbose</code></td>
+<td></td>
+<td><code>false</code></td>
+<td>Log every checked link</td>
+</tr>
+<tr>
+<td><code>include30x</code></td>
+<td></td>
+<td><code>false</code></td>
+<td>Report 3xx responses as broken links</td>
+</tr>
+<tr>
+<td><code>headers</code></td>
+<td></td>
+<td><code>&quot;&quot;</code></td>
+<td>Comma-separated <code>&quot;Key: Value&quot;</code> pairs for the initial fetch</td>
+</tr>
+<tr>
+<td><code>worker_headers</code></td>
+<td></td>
+<td><code>&quot;&quot;</code></td>
+<td>Comma-separated <code>&quot;Key: Value&quot;</code> pairs for link checks</td>
+</tr>
+<tr>
+<td><code>user_agent</code></td>
+<td></td>
+<td><code>&quot;&quot;</code></td>
+<td>Override the default User-Agent</td>
+</tr>
+<tr>
+<td><code>proxy</code></td>
+<td></td>
+<td><code>&quot;&quot;</code></td>
+<td>HTTP/HTTPS proxy URL</td>
+</tr>
+<tr>
+<td><code>proxy_auth</code></td>
+<td></td>
+<td><code>&quot;&quot;</code></td>
+<td><code>user:pass</code></td>
+</tr>
+<tr>
+<td><code>insecure</code></td>
+<td></td>
+<td><code>false</code></td>
+<td>Skip TLS certificate verification</td>
+</tr>
+<tr>
+<td><code>match</code></td>
+<td></td>
+<td><code>&quot;&quot;</code></td>
+<td>Check only links that match this regular expression</td>
+</tr>
+<tr>
+<td><code>ignore</code></td>
+<td></td>
+<td><code>&quot;&quot;</code></td>
+<td>Skip links that match this regular expression</td>
+</tr>
+<tr>
+<td><code>limit</code></td>
+<td></td>
+<td><code>&quot;&quot;</code></td>
+<td>Maximum number of input URLs to scan. Leave empty or set to <code>0</code> for no limit.</td>
+</tr>
+<tr>
+<td><code>output_format</code></td>
+<td></td>
+<td><code>json</code></td>
+<td><code>json</code>, <code>yaml</code>, <code>toml</code>, <code>csv</code>, or <code>sarif</code></td>
+</tr>
+<tr>
+<td><code>coverage</code></td>
+<td></td>
+<td><code>false</code></td>
+<td>Include per-target coverage statistics</td>
+</tr>
+<tr>
+<td><code>visualize</code></td>
+<td></td>
+<td><code>&quot;&quot;</code></td>
+<td>Path for the PNG chart. Also enables coverage.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="outputs">Outputs</h2>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Output</th>
+<th>Shape</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>output</code></td>
+<td>The scan report in the selected <code>output_format</code>. JSON is returned on one line. The other formats can span multiple lines.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The JSON report maps each target URL to its broken links. When the report includes coverage statistics, that map appears under <code>dead_links</code>. A <code>dead_targets</code> entry lists scan targets that were themselves broken or unreachable. To fail the job when any of these findings are present, add the following step after the scan.</p>
+<div class="code-block">
+  
+    <pre><code class="language-yaml">- <span class="hljs-name">name</span><span class="hljs-punctuation">:</span> <span class="hljs-literal">Fail on dead links or targets</span>
+  <span class="hljs-name">env</span><span class="hljs-punctuation">:</span>
+    <span class="hljs-name">SCAN_REPORT</span><span class="hljs-punctuation">:</span> <span class="hljs-literal">${{ steps.scan.outputs.output }}</span>
+  <span class="hljs-name">run</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">|</span><span class="hljs-doctag">
+    printf &#39;%s\n&#39; &quot;$SCAN_REPORT&quot; | jq -e &#39;
+      ((.dead_targets // {}) | length == 0) and
+      ((.dead_links // del(.dead_targets, .coverage)) | all(.[]; length == 0))
+    &#39;</span>    
+</code></pre>
+  
+</div>
+<h2 id="migrating-from-v1">Migrating from v1</h2>
+<p>The v1 action runs the Ruby gem in Docker. The v2 action downloads the Crystal binary and runs it directly on the runner. Existing inputs still work, including <code>worker_headers</code>, which v2 declares explicitly. The v2 action also adds <code>version</code>, <code>insecure</code>, <code>limit</code>, and <code>output_format</code>.</p>
+<p>Use <code>@1.10.0</code> to stay on v1. To migrate, update <code>uses</code> to <code>@v2</code> or a specific 2.x release tag.</p>
+
+    
+  </main>
+  
+    <nav class="toc" aria-label="On this page">
+      <strong>On this page</strong>
+      <ul><li><a href="#pin-a-version">Pin a version</a></li><li><a href="#scan-a-sitemap">Scan a sitemap</a></li><li><a href="#inputs">Inputs</a></li><li><a href="#outputs">Outputs</a></li><li><a href="#migrating-from-v1">Migrating from v1</a></li></ul>
+    </nav>
+  
+</div>
+  <footer class="wrap">
+    <a href="https://deadfinder.hahwul.com/about/">About DeadFinder</a>
+    <a href="https://github.com/hahwul/deadfinder/releases">Releases</a>
+    <a href="https://github.com/hahwul/hwaro">Powered by Hwaro</a>
+  </footer>
+  <template id="copy-button">
+    <button class="copy" aria-label="Copy code" title="Copy code">
+      <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#copy"/></svg>
+    </button>
+  </template>
+  <div class="feedback" role="status"></div>
+  <script src="https://deadfinder.hahwul.com/js/site.js" defer></script>
+  <script src="https://deadfinder.hahwul.com/js/search.js" data-index="https://deadfinder.hahwul.com/search.json" defer></script>
+</body>
+</html>
