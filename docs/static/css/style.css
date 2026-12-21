@@ -429,14 +429,11 @@ footer a:last-child {
   font-weight: 570;
   letter-spacing: -0.5px;
 }
-.resources svg,
-.resources a::after {
+.resources svg {
   color: var(--accent);
 }
-.resources a::after {
-  content: "↗";
-  grid-column: 3;
-  grid-row: 1;
+.resources code {
+  white-space: nowrap;
 }
 .resources p {
   grid-column: 1/-1;
@@ -630,9 +627,14 @@ footer a:last-child {
   color: var(--accent);
 }
 .section-list a::after {
-  content: "→";
+  content: "";
   float: right;
-  color: var(--accent);
+  width: 8px;
+  height: 8px;
+  margin: 10px 4px;
+  border-top: 2px solid var(--accent);
+  border-right: 2px solid var(--accent);
+  transform: rotate(45deg);
 }
 .table-scroll {
   container-type: inline-size;
