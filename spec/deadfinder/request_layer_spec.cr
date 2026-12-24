@@ -502,9 +502,14 @@ describe "request layer" do
       options = default_test_options
       options.retries = 3
       args = make_runner_args
-      elapsed = Time.measure { Deadfinder::Runner.new.check_request(*job_for(url), target, options, **args) }
+      log = IO::Memory.new
+      Deadfinder::Logger.silent = false
+      Deadfinder::Logger.debug = true
+      Deadfinder::Logger.with_buffer(log) do
+        Deadfinder::Runner.new.check_request(*job_for(url), target, options, **args)
+      end
       args[:status_cache][url].should eq Deadfinder::Runner::ERROR_STATUS
-      elapsed.should be < 1.second
+      log.to_s.should_not contain "Retrying"
     end
 
     it "accepts the largest retry count for a successful request" do

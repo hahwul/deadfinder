@@ -429,7 +429,7 @@ module Deadfinder
       unless failed || Deadfinder::Logger.silent?
         if dead
           linked_urls.each { |url| Deadfinder::Logger.found "[#{status_code}] #{url}" }
-        elsif options.verbose && !Deadfinder::Logger.silent?
+        elsif options.verbose
           linked_urls.each { |url| Deadfinder::Logger.verbose_ok "[#{status_code}] #{url}" }
         end
       end
@@ -539,12 +539,7 @@ module Deadfinder
         return ERROR_STATUS
       end
       response, _ = with_retries(url, options) do
-        result = if capture
-                   HttpClient.anchor_response(uri, options, headers)
-                 else
-                   HttpClient.check(uri, options, headers, force_get, discard_body: true)
-                 end
-        {result, uri}
+        {check_url(uri, options, headers, force_get, capture), uri}
       rescue ex
         force_get = true
         raise ex
@@ -555,6 +550,14 @@ module Deadfinder
       response.status_code
     rescue
       ERROR_STATUS
+    end
+
+    # Link checks never follow redirects. Only explicit GET mode can
+    # guarantee the status check also carries a fragment document.
+    private def check_url(uri : URI, options : Options, headers : HTTP::Headers,
+                          force_get : Bool, capture : Bool) : HTTP::Client::Response
+      return HttpClient.anchor_response(uri, options, headers) if capture
+      HttpClient.check(uri, options, headers, force_get, discard_body: true)
     end
 
     # Runs the request in the block until it answers or the `--retry` budget
@@ -728,10 +731,8 @@ module Deadfinder
       end
     end
 
-    # Verifies `#fragment` targets (`--check-anchors`). This needs the response
-    # *body*, which the status-only link check deliberately never keeps, so it
-    # runs as a separate opt-in pass.
-    #
+    # Explicit GET checks can already have populated the ID cache. In
+    # other modes this pass retrieves a body only for a usable fragment.
     # It reads `status_cache` rather than re-deciding anything: only a document
     # that answered 2xx is worth opening, and every other outcome was already
     # reported (or deliberately not) by the link pass above.
