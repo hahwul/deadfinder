@@ -12,7 +12,8 @@ RUN --mount=type=cache,id=deadfinder-${TARGETARCH},target=/root/.cache,sharing=l
 
 COPY src/ ./src/
 RUN --network=none --mount=type=cache,id=deadfinder-${TARGETARCH},target=/root/.cache,sharing=locked \
-    crystal build src/cli_main.cr -o /build/deadfinder --release --static --no-debug
+    crystal build src/cli_main.cr -o /build/deadfinder --release --static --no-debug && \
+    strip --strip-unneeded /build/deadfinder
 
 FROM alpine:3.24
 
