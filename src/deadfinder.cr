@@ -511,14 +511,17 @@ module Deadfinder
   # Anything not dispatched through `run_targets` (a single `url` scan) keeps
   # its existing position at the end.
   private def self.in_target_order(data : Hash(String, V)) : Hash(String, V) forall V
-    order = @@mutex.synchronize { @@target_order.dup }
-    return data if order.size < 2 || data.size < 2
+    return data if data.size < 2
+    order = @@mutex.synchronize do
+      return data if @@target_order.size < 2
+      @@target_order.dup
+    end
 
-    ordered = {} of String => V
+    ordered = Hash(String, V).new(initial_capacity: data.size)
     order.each do |target|
-      next if ordered.has_key?(target)
       if value = data[target]?
         ordered[target] = value
+        return ordered if ordered.size == data.size
       end
     end
     data.each { |key, value| ordered[key] = value unless ordered.has_key?(key) }
