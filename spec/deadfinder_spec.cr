@@ -55,6 +55,16 @@ describe Deadfinder do
     end
   end
 
+  it "honors silent mode before the first embedded target is dispatched" do
+    log = IO::Memory.new
+    WebMock.stub(:get, "https://silent.test/").to_return(status: 404)
+    Deadfinder::Logger.with_buffer(log) do
+      Deadfinder.run_with_target("https://silent.test/", default_test_options)
+    end
+    log.size.should eq 0
+    Deadfinder.dead_targets["https://silent.test/"].should eq "404"
+  end
+
   describe "#run_url" do
     it "scans a single URL and collects broken links" do
       target = "http://mock-site.test"

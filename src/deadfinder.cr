@@ -201,7 +201,7 @@ module Deadfinder
         invalid += 1
         # Cap the per-line reports: a list of bare domains would otherwise
         # bury everything else under one error per line.
-        if invalid <= MAX_INVALID_TARGET_REPORTS
+        if invalid <= MAX_INVALID_TARGET_REPORTS && !Deadfinder::Logger.silent?
           Deadfinder::Logger.error "Skipping invalid target (expected an absolute http:// or https:// URL): #{line}"
         end
         next
@@ -579,7 +579,7 @@ module Deadfinder
   end
 
   def self.run_with_target(target : String, options : Options, app : Runner = Runner.new)
-    Deadfinder::Logger.target "Fetching #{target}"
+    Deadfinder::Logger.target "Fetching #{target}" unless options.silent || Deadfinder::Logger.silent?
     app.run(target, options, @@output, @@coverage_data, @@status_cache, @@mutex)
   end
 

@@ -254,7 +254,7 @@ module Deadfinder
 
       Deadfinder::Logger.sub_complete "Task completed"
     rescue ex
-      Deadfinder::Logger.error "[#{ex}] #{target}"
+      Deadfinder::Logger.error "[#{ex}] #{target}" unless Deadfinder::Logger.silent?
     end
 
     # Keep the response body off the worker's stack during link checks.
@@ -285,7 +285,9 @@ module Deadfinder
       # Judged by the link policy, so `--accept-status 403` keeps a 403 target
       # quiet and `--dead-status 200` flags a soft-404 target.
       if options.dead_status?(response.status_code)
-        Deadfinder::Logger.error "Target page returned HTTP #{response.status_code} (links below, if any, come from that response): #{target}"
+        unless Deadfinder::Logger.silent?
+          Deadfinder::Logger.error "Target page returned HTTP #{response.status_code} (links below, if any, come from that response): #{target}"
+        end
         Deadfinder.record_dead_target(target, response.status_code, options)
       end
 
@@ -429,7 +431,7 @@ module Deadfinder
       unless failed || Deadfinder::Logger.silent?
         if dead
           linked_urls.each { |url| Deadfinder::Logger.found "[#{status_code}] #{url}" }
-        elsif options.verbose
+        elsif options.verbose && !Deadfinder::Logger.silent?
           linked_urls.each { |url| Deadfinder::Logger.verbose_ok "[#{status_code}] #{url}" }
         end
       end
@@ -446,7 +448,7 @@ module Deadfinder
       # A recording/logging failure (e.g. a broken STDOUT pipe under
       # `... | head`) must never kill the worker fiber — it would stop
       # draining the queue and the target would never finish.
-      Deadfinder::Logger.verbose "[record failed: #{ex}] #{request}" if options.verbose
+      Deadfinder::Logger.verbose "[record failed: #{ex}] #{request}" if options.verbose && !Deadfinder::Logger.silent?
     end
 
     # Returns the HTTP status for `url`, fetching it at most once across the
@@ -535,7 +537,7 @@ module Deadfinder
       uri, headers = begin
         {URI.parse(url), HttpClient.build_headers(options.worker_headers, options.user_agent)}
       rescue ex
-        Deadfinder::Logger.verbose "[#{ex}] #{url}" if options.verbose
+        Deadfinder::Logger.verbose "[#{ex}] #{url}" if options.verbose && !Deadfinder::Logger.silent?
         return ERROR_STATUS
       end
       response, _ = with_retries(url, options) do
@@ -593,7 +595,7 @@ module Deadfinder
         rescue ex
           # Say which attempt this was: without it a retried link logged the
           # same line two or three times and read as several distinct failures.
-          if options.verbose
+          if options.verbose && !Deadfinder::Logger.silent?
             suffix = attempts > 1 ? " (attempt #{attempt}/#{attempts})" : ""
             Deadfinder::Logger.verbose "[#{ex}]#{suffix} #{url}"
           end
@@ -779,7 +781,7 @@ module Deadfinder
       record_missing_anchors(missing, target, options, output, coverage_data, mutex)
     rescue ex
       # `anchor_ids` handles its own fetch errors; only reporting gets here.
-      Deadfinder::Logger.verbose "[anchor report failed: #{ex}] #{request}" if options.verbose
+      Deadfinder::Logger.verbose "[anchor report failed: #{ex}] #{request}" if options.verbose && !Deadfinder::Logger.silent?
     end
 
     private def report_missing_anchors(ids : Set(String), entries : Array(Tuple(String, String)),
@@ -835,7 +837,7 @@ module Deadfinder
           ids, definitive = begin
             fetch_anchor_ids(url, options)
           rescue ex
-            Deadfinder::Logger.verbose "[anchor check failed: #{ex}] #{url}" if options.verbose
+            Deadfinder::Logger.verbose "[anchor check failed: #{ex}] #{url}" if options.verbose && !Deadfinder::Logger.silent?
             {nil, false}
           end
           @@shared_mutex.synchronize { @@anchor_ids[url] = ids } if definitive
