@@ -1,4 +1,5 @@
 require "http/client"
+require "wait_group"
 require "uri"
 require "lexbor"
 
@@ -46,7 +47,7 @@ module Deadfinder
     # blocked on a full jobs channel after all the consumers had exited.
     jobs = items.each
     lock = Mutex.new
-    done = Channel(Nil).new(workers)
+    done = WaitGroup.new(workers)
     buffer = Deadfinder::Logger.current_buffer
 
     workers.times do
@@ -59,11 +60,11 @@ module Deadfinder
           end
         end
       ensure
-        done.send(nil)
+        done.done
       end
     end
 
-    workers.times { done.receive }
+    done.wait
   end
 
   private def self.run_job(item : T, block : T ->) : Nil forall T
