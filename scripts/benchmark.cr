@@ -18,6 +18,7 @@ end
 
 options = Deadfinder::Options.new
 options.silent = true
+Deadfinder::Logger.silent = true
 options.coverage = true
 options.retries = 0
 options.match = "^/(page|img)"
@@ -57,4 +58,33 @@ options.output = File::NULL
 %w(json csv toml).each do |format|
   options.output_format = format
   measure(format) { Deadfinder.gen_output(options) }
+end
+
+options.output_format = "sarif"
+measure("SARIF") { Deadfinder.gen_output(options) }
+
+Deadfinder.reset_state
+options.output = ""
+options.check_anchors = true
+options.match = ""
+anchors = String.build do |io|
+  5000.times do |i|
+    io << %(<a href="#section-#{i}">link</a><div id="section-#{i}"></div>)
+    io << %(<a href="/shared#part-#{i}">shared</a>)
+  end
+end
+WebMock.reset
+WebMock.stub(:get, target).to_return(body: anchors)
+WebMock.stub(:get, "#{target}/shared").to_return(body: "<html></html>", headers: HTTP::Headers{"Content-Type" => "text/html"})
+Deadfinder.status_cache["#{target}/shared"] = 200
+measure("Anchors") do
+  Deadfinder.output.clear
+  Deadfinder.coverage_data.clear
+  Deadfinder.run_with_target(target, options)
+  raise "anchor count" unless Deadfinder.output[target].size == 5000 && Deadfinder.coverage_data[target].total == 10000
+end
+
+paths = Array.new(10000) { |i| URI.parse("#{target}/page/#{i}?view=full") }
+measure("Request paths") do
+  paths.each { |uri| Deadfinder::HttpClient.request_path(uri, options) }
 end
