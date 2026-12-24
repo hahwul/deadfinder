@@ -866,7 +866,10 @@ module Deadfinder
       Deadfinder::Logger.debug "Could not read anchors from #{url}: #{ex.message}"
     end
 
+    # An HTML response with no tags is verifiable but has no anchors.
+    # Keep this distinct from a non-HTML body, which produces nil.
     private def parse_ids(body : String) : Set(String)
+      return Set(String).new unless body.includes?('<')
       page = Lexbor::Parser.new(body)
       element_ids(page)
     ensure

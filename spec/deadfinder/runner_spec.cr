@@ -1412,6 +1412,21 @@ describe Deadfinder::Runner do
       attempts.should eq 2
     end
 
+    it "distinguishes markup-free HTML from an opaque document in GET mode" do
+      target = "http://plain.test/"
+      WebMock.stub(:get, target).to_return(body: %(<a href="/html#id"></a><a href="/data#id"></a>))
+      html = WebMock.stub(:get, target + "html").to_return(body: "plain", headers: {"Content-Type" => "text/html"})
+      data = WebMock.stub(:get, target + "data").to_return(body: "plain", headers: {"Content-Type" => "text/plain"})
+      options = default_test_options
+      options.check_anchors = true
+      options.http_method = "get"
+      args = make_runner_args
+      Deadfinder::Runner.new.run(target, options, **args)
+      html.calls.should eq 1
+      data.calls.should eq 1
+      args[:output][target].should eq [target + "html#id"]
+    end
+
     it "opens the linked document once no matter how many fragments point at it" do
       requests = 0
       html = %(<html><body>
