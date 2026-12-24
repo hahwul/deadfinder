@@ -902,7 +902,7 @@ module Deadfinder
       io.puts if coverage_info || !output_data.empty?
       io.puts "[dead_targets]"
       dead_targets.each do |target, status|
-        io.puts "#{toml_key(target)} = \"#{toml_escape(status)}\""
+        io << toml_key(target) << " = \"" << toml_escape(status) << "\"\n"
       end
     end
 
@@ -1022,7 +1022,7 @@ module Deadfinder
 
   private def self.toml_key(key : String) : String
     # TOML keys with special chars need quoting
-    if key.matches?(/\A[a-zA-Z0-9_-]+\z/)
+    if !key.empty? && key.each_byte.all? { |byte| byte.chr.ascii_alphanumeric? || byte == '_'.ord || byte == '-'.ord }
       key
     else
       "\"#{toml_escape(key)}\""
