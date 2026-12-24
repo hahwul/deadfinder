@@ -55,7 +55,7 @@ module Deadfinder
   # Targets finish out of order once several are scanned at once, so the report
   # would otherwise be keyed in whatever order results happened to land in;
   # this restores the requested order at serialization time.
-  @@target_order = [] of String
+  @@target_order = [] of Array(String)
   # Set once the run could not read its input or write its report or chart.
   # Library code must not `exit` (embedded callers and the specs expect
   # `run_*` to return), so it records the failure here and the CLI turns it
@@ -489,7 +489,8 @@ module Deadfinder
   # trips first. Total network pressure is unchanged — `Runner` hands out a
   # global budget of `-c` in-flight requests however many targets are running.
   private def self.run_targets(targets : Array(String), options : Options, app : Runner) : Nil
-    @@mutex.synchronize { @@target_order.concat(targets) }
+    # These private input arrays are never mutated after dispatch.
+    @@mutex.synchronize { @@target_order << targets }
 
     # One target in flight: run it inline and leave the log stream alone, so
     # output is byte-for-byte what it has always been and still streams line by
@@ -523,16 +524,16 @@ module Deadfinder
   # its existing position at the end.
   private def self.in_target_order(data : Hash(String, V)) : Hash(String, V) forall V
     return data if data.size < 2
-    order = @@mutex.synchronize do
-      return data if @@target_order.size < 2
-      @@target_order.dup
-    end
+    batches = @@mutex.synchronize { @@target_order.dup }
+    return data if batches.empty?
 
     ordered = Hash(String, V).new(initial_capacity: data.size)
-    order.each do |target|
-      if value = data[target]?
-        ordered[target] = value
-        return ordered if ordered.size == data.size
+    batches.each do |order|
+      order.each do |target|
+        if value = data[target]?
+          ordered[target] = value
+          return ordered if ordered.size == data.size
+        end
       end
     end
     data.each { |key, value| ordered[key] = value unless ordered.has_key?(key) }
