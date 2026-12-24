@@ -195,29 +195,8 @@ module Deadfinder
       page = Lexbor::Parser.new(response.body)
       links = extract_links(page)
 
-      if !options.match.empty?
-        begin
-          gave_up = [] of String
-          links.each do |type, urls|
-            links[type] = urls.select { |url| UrlPatternMatcher.match?(url, options.match) { |reason| gave_up << reason } }
-          end
-          Deadfinder::Logger.error "Match pattern left #{gave_up.size} URL(s) out of the scan: #{gave_up.first}" unless gave_up.empty?
-        rescue ex : ArgumentError
-          Deadfinder::Logger.error "Invalid match pattern: #{ex.message}"
-        end
-      end
-
-      if !options.ignore.empty?
-        begin
-          gave_up = [] of String
-          links.each do |type, urls|
-            links[type] = urls.reject { |url| UrlPatternMatcher.ignore?(url, options.ignore) { |reason| gave_up << reason } }
-          end
-          Deadfinder::Logger.error "Ignore pattern left #{gave_up.size} URL(s) out of the scan: #{gave_up.first}" unless gave_up.empty?
-        rescue ex : ArgumentError
-          Deadfinder::Logger.error "Invalid ignore pattern: #{ex.message}"
-        end
-      end
+      filter_links(links, options.match, ignore: false)
+      filter_links(links, options.ignore, ignore: true)
 
       all_links = links.values.flatten.uniq
       total_links_count = all_links.size
@@ -601,6 +580,22 @@ module Deadfinder
         entry.dead += 1
         entry.status_counts[status_key] = (entry.status_counts[status_key]? || 0) + 1 if status_key
       end
+    end
+
+    private def filter_links(links : Hash(String, Array(String)), pattern : String, *, ignore : Bool) : Nil
+      return if pattern.empty?
+      name = ignore ? "Ignore" : "Match"
+      failures = 0
+      first_reason = nil
+      UrlPatternMatcher.filter!(links, pattern, ignore: ignore) do |reason|
+        failures += 1
+        first_reason ||= reason
+      end
+      if failures > 0
+        Deadfinder::Logger.error "#{name} pattern left #{failures} URL(s) out of the scan: #{first_reason}"
+      end
+    rescue ex : ArgumentError
+      Deadfinder::Logger.error "Invalid #{ignore ? "ignore" : "match"} pattern: #{ex.message}"
     end
 
     private def extract_links(page : Lexbor::Parser) : Hash(String, Array(String))
