@@ -141,6 +141,20 @@ describe "request layer" do
       end
     end
 
+    describe ".fetch_for_anchors" do
+      it "drains binaries and failed responses but keeps successful XHTML" do
+        { {"application/pdf", 200}, {"text/html", 503}, {"Application/XHTML+XML; charset=utf-8", 200} }.each_with_index do |(type, status), i|
+          url = "http://example.test/doc-#{i}"
+          body = IO::Memory.new("test document")
+          WebMock.stub(:get, url).to_return(body_io: body, status: status, headers: HTTP::Headers{"Content-Type" => type})
+          code, content = Deadfinder::HttpClient.fetch_for_anchors(URI.parse(url), default_test_options, HTTP::Headers.new)
+          body.pos.should eq body.size
+          code.should eq status
+          content.should eq(i == 2 ? "test document" : nil)
+        end
+      end
+    end
+
     describe ".check" do
       it "preserves GET bodies for library callers by default" do
         url = "http://example.com/body"

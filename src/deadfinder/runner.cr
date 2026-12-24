@@ -813,14 +813,10 @@ module Deadfinder
     private def fetch_anchor_ids(url : String, options : Options) : Tuple(Set(String)?, Bool)
       uri = URI.parse(url)
       headers = HttpClient.build_headers(options.worker_headers, options.user_agent)
-      response, _ = HttpClient.fetch(uri, options, headers)
-      status = response.status_code
-      return {nil, status != 429 && status < 500} unless response.status.success?
+      status, body = HttpClient.fetch_for_anchors(uri, options, headers)
+      return {nil, status != 429 && status < 500} unless body
 
-      media_type = response.headers["Content-Type"]?.try { |value| value.partition(';').first.strip.downcase }
-      return {nil, true} unless media_type.in?("text/html", "application/xhtml+xml")
-
-      page = Lexbor::Parser.new(response.body)
+      page = Lexbor::Parser.new(body)
       {element_ids(page), true}
     ensure
       page.try &.free
