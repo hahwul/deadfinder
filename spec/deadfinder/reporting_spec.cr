@@ -405,6 +405,20 @@ describe "reporting" do
       end
     end
 
+    it "tolerates a closed report pipe in every format" do
+      Deadfinder.output["https://example.test"] = ["https://example.test/" + ("x" * 65536)]
+      sink = IO::Memory.new
+      sink.close
+      Deadfinder.report_sink = sink
+      options = default_test_options
+      options.output = "-"
+      %w(json yaml csv toml sarif).each do |format|
+        options.output_format = format
+        Deadfinder.gen_output(options)
+        Deadfinder.io_failed?.should be_false
+      end
+    end
+
     it "writes the report to the report sink instead of a file named `-`" do
       Deadfinder.output["http://example.com"] = ["http://example.com/dead"]
       sink = IO::Memory.new

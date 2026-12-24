@@ -429,6 +429,19 @@ describe Deadfinder do
   end
 
   describe ".read_targets" do
+    it "still counts each rejected line while skipping repeated valid targets" do
+      input = IO::Memory.new("bad\nhttps://a.test\n" * 12)
+      log = IO::Memory.new
+      silent = Deadfinder::Logger.silent?
+      Deadfinder::Logger.silent = false
+      Deadfinder::Logger.with_buffer(log) do
+        Deadfinder.read_targets(input, 0).should eq ["https://a.test"]
+      end
+      log.to_s.should contain "Skipped 12 invalid targets in total"
+    ensure
+      Deadfinder::Logger.silent = silent if !silent.nil?
+    end
+
     it "normalizes, dedupes and preserves first-seen order" do
       io = IO::Memory.new(<<-LIST)
         #{Deadfinder::UTF8_BOM}http://a.test
