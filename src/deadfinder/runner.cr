@@ -258,7 +258,7 @@ module Deadfinder
           own_request = request_url(final_url)
         end
         all_links.each do |node|
-          node = node.delete("\t\n\r").strip
+          node = Deadfinder.clean_link(node)
           next unless node.starts_with?('#')
           url = doc_url + node
           next if doc_url == final_document && !(verifiable && checkable_fragment(url))
