@@ -5,10 +5,13 @@ RUN apk add --no-cache cmake
 
 WORKDIR /build
 COPY shard.yml shard.lock ./
-RUN shards install --production
+ARG TARGETARCH
+RUN --mount=type=cache,id=deadfinder-${TARGETARCH},target=/root/.cache,sharing=locked \
+    shards install --production
 
 COPY src/ ./src/
-RUN crystal build src/cli_main.cr -o /build/deadfinder --release --static --no-debug
+RUN --network=none --mount=type=cache,id=deadfinder-${TARGETARCH},target=/root/.cache,sharing=locked \
+    crystal build src/cli_main.cr -o /build/deadfinder --release --static --no-debug
 
 FROM alpine:3.24
 
