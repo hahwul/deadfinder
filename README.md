@@ -40,7 +40,16 @@ choco install deadfinder
 
 ### Docker
 ```bash
-docker run ghcr.io/hahwul/deadfinder:latest deadfinder url https://example.com
+docker run --rm ghcr.io/hahwul/deadfinder:latest deadfinder url https://example.com
+```
+
+On Linux, mount a report directory and use your own UID and GID to keep the output files writable by your account.
+
+```bash
+mkdir -p reports
+docker run --rm --read-only --user "$(id -u):$(id -g)" --cap-drop ALL \
+  -v "$PWD/reports:/out" ghcr.io/hahwul/deadfinder:latest \
+  deadfinder url https://example.com -o /out/results.json -s
 ```
 
 ### Prebuilt binary
