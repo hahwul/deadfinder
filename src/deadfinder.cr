@@ -131,7 +131,7 @@ module Deadfinder
   def self.record_dead_target(target : String, status : Int32, options : Options) : Nil
     connection_error = status == Runner::ERROR_STATUS
     return unless connection_error || options.dead_status?(status)
-    label = connection_error ? "error" : status.to_s
+    label = Runner.status_label(status)
     @@mutex.synchronize { @@dead_targets[target] = label }
   end
 

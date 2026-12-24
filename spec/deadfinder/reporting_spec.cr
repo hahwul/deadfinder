@@ -333,6 +333,11 @@ describe "reporting" do
     end
   end
 
+  it "preserves nonstandard numeric status labels" do
+    Deadfinder.record_dead_target("http://odd.test", 999, default_test_options)
+    Deadfinder.calculate_coverage.summary.overall_status_counts.should eq({"999" => 1})
+  end
+
   describe "dead targets in coverage accounting" do
     it "counts a dead target as one tested-and-dead unit" do
       Deadfinder.dead_targets["http://gone.test"] = "404"

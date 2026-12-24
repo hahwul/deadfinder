@@ -117,6 +117,15 @@ module Deadfinder
     # always >= 0, so -1 unambiguously marks a connection error.
     ERROR_STATUS = -1
 
+    # Share immutable labels for known statuses without retaining arbitrary
+    # nonstandard codes supplied by servers or embedded callers.
+    private STATUS_LABELS = HTTP::Status.values.to_h { |status| {status.code, status.code.to_s} }
+
+    def self.status_label(status : Int32) : String
+      return "error" if status == ERROR_STATUS
+      STATUS_LABELS[status]? || status.to_s
+    end
+
     # Global cap on concurrent HTTP requests, shared by every target in flight.
     # Target-level concurrency multiplies the number of fibers that *want* to
     # make a request; it must not multiply the number that actually do — ten
@@ -211,7 +220,7 @@ module Deadfinder
         if options.coverage
           mutex.synchronize do
             entry = (coverage_data[target] ||= TargetCoverage.new)
-            entry.record(status.to_s, own_anchors.size, dead: false)
+            entry.record(Runner.status_label(status), own_anchors.size, dead: false)
           end
         end
       end
@@ -418,7 +427,7 @@ module Deadfinder
         (output[target] ||= [] of String).concat(linked_urls) if dead
         if options.coverage
           entry = (coverage_data[target] ||= TargetCoverage.new)
-          entry.record(failed ? "error" : status_code.to_s, linked_urls.size, dead: dead)
+          entry.record(Runner.status_label(status_code), linked_urls.size, dead: dead)
         end
       end
     rescue ex
