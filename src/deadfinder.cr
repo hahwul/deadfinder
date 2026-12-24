@@ -186,7 +186,7 @@ module Deadfinder
       next if line.empty? || line.starts_with?('#')
 
       next unless seen.add?(line)
-      if http_target_error(line)
+      unless http_target?(line)
         # Invalid lines still count individually and must not fill the set.
         seen.delete(line)
         invalid += 1
@@ -349,7 +349,7 @@ module Deadfinder
       # line. It is no XML document, so it would otherwise be reported dead.
       # A minified XML document can be one very large line. Avoid parsing
       # that whole line as a URI and constructing a diagnostic for it.
-      if !body.empty? && !body.starts_with?('<') && body.each_line.all? { |line| line.blank? || http_target_error(line).nil? }
+      if !body.empty? && !body.starts_with?('<') && body.each_line.all? { |line| line.blank? || http_target?(line) }
         body.each_line do |line|
           collect_sitemap_url(collector, line, base, sitemap_url) unless line.blank?
           break if collector.truncated?
@@ -548,7 +548,11 @@ module Deadfinder
   end
 
   def self.calculate_coverage : CoverageResult
-    coverage_summary = Hash(String, CoverageTarget).new(initial_capacity: @@coverage_data.size)
+    aggregate_coverage(include_targets: true)
+  end
+
+  private def self.aggregate_coverage(*, include_targets : Bool) : CoverageResult
+    coverage_summary = Hash(String, CoverageTarget).new(initial_capacity: include_targets ? @@coverage_data.size : 0)
     total_all_tested = 0
     total_all_dead = 0
     overall_status_counts = {} of String => Int32
@@ -567,21 +571,26 @@ module Deadfinder
     in_target_order(merged).each do |target, data|
       total = data.total
       dead = data.dead
-      status_counts = data.status_counts.dup
-      if status = @@dead_targets[target]?
+      # Chart-only output needs no target snapshots. Copy a histogram
+      # only when it will be exposed to callers or augmented below.
+      status = @@dead_targets[target]?
+      status_counts = include_targets || status ? data.status_counts.dup : data.status_counts
+      if status
         total += 1
         dead += 1
         status_counts[status] = (status_counts[status]? || 0) + 1
       end
-      coverage_percentage = total > 0 ? ((dead.to_f / total) * 100).round(2) : 0.0
+      if include_targets
+        coverage_percentage = total > 0 ? ((dead.to_f / total) * 100).round(2) : 0.0
 
-      # Scrubbed for the same reason as the report keys in `gen_output`.
-      coverage_summary[target.scrub] = CoverageTarget.new(
-        total_tested: total,
-        dead_links: dead,
-        coverage_percentage: coverage_percentage,
-        status_counts: status_counts
-      )
+        # Scrubbed for the same reason as the report keys in `gen_output`.
+        coverage_summary[target.scrub] = CoverageTarget.new(
+          total_tested: total,
+          dead_links: dead,
+          coverage_percentage: coverage_percentage,
+          status_counts: status_counts
+        )
+      end
 
       total_all_tested += total
       total_all_dead += dead
@@ -606,9 +615,12 @@ module Deadfinder
   def self.gen_output(options : Options)
     return if options.output.empty? && (options.visualize.empty? || !options.coverage)
 
+    format = options.output_format.downcase
+    include_targets = !options.output.empty? && format != "sarif"
+    needs_coverage = include_targets || !options.visualize.empty?
     coverage_info : CoverageResult? = nil
-    if options.coverage && (@@coverage_data.each_value.any? { |v| v.total > 0 } || !@@dead_targets.empty?)
-      coverage_info = calculate_coverage
+    if options.coverage && needs_coverage && (@@coverage_data.each_value.any? { |v| v.total > 0 } || !@@dead_targets.empty?)
+      coverage_info = aggregate_coverage(include_targets: include_targets)
     end
 
     unless options.output.empty?
@@ -627,7 +639,6 @@ module Deadfinder
         output_data[target.scrub] = urls.map(&.scrub).uniq!
       end
       dead_targets = in_target_order(@@dead_targets).transform_keys(&.scrub)
-      format = options.output_format.downcase
 
       write_report(options.output) do |io, stdout|
         case format
@@ -638,7 +649,7 @@ module Deadfinder
         when "toml"
           generate_toml(io, output_data, dead_targets, coverage_info)
         when "sarif"
-          generate_sarif(io, output_data, dead_targets, coverage_info)
+          generate_sarif(io, output_data, dead_targets)
           io.puts if stdout
         else
           generate_json(io, output_data, dead_targets, coverage_info)
@@ -871,12 +882,14 @@ module Deadfinder
         # positional readers of the existing four columns keep working.
         csv.row "target", "total_tested", "dead_links", "coverage_percentage", "dead_link_percentage"
         coverage_info.targets.each do |target, data|
-          csv.row target, data.total_tested, data.dead_links, "#{data.coverage_percentage}%", "#{data.dead_link_percentage}%"
+          percentage = "#{data.dead_link_percentage}%"
+          csv.row target, data.total_tested, data.dead_links, percentage, percentage
         end
         csv.row # Empty row separator
         csv.row "Overall Summary"
         csv.row "total_tested", "total_dead", "overall_coverage_percentage", "overall_dead_link_percentage"
-        csv.row coverage_info.summary.total_tested, coverage_info.summary.total_dead, "#{coverage_info.summary.overall_coverage_percentage}%", "#{coverage_info.summary.overall_dead_link_percentage}%"
+        percentage = "#{coverage_info.summary.overall_dead_link_percentage}%"
+        csv.row coverage_info.summary.total_tested, coverage_info.summary.total_dead, percentage, percentage
       end
     end
   end
@@ -899,7 +912,7 @@ module Deadfinder
       io.puts if coverage_info || !output_data.empty?
       io.puts "[dead_targets]"
       dead_targets.each do |target, status|
-        io.puts "#{toml_key(target)} = \"#{toml_escape(status)}\""
+        io << toml_key(target) << " = \"" << toml_escape(status) << "\"\n"
       end
     end
 
@@ -912,26 +925,26 @@ module Deadfinder
     io.puts "[coverage.targets]"
     coverage_info.targets.each do |target, data|
       key = toml_key(target)
-      io.puts "[coverage.targets.#{key}]"
-      io.puts "total_tested = #{data.total_tested}"
-      io.puts "dead_links = #{data.dead_links}"
-      io.puts "dead_link_percentage = #{data.dead_link_percentage}"
-      io.puts "coverage_percentage = #{data.coverage_percentage}"
-      io.puts "[coverage.targets.#{key}.status_counts]"
+      io << "[coverage.targets." << key << "]\n"
+      io << "total_tested = " << data.total_tested << '\n'
+      io << "dead_links = " << data.dead_links << '\n'
+      io << "dead_link_percentage = " << data.dead_link_percentage << '\n'
+      io << "coverage_percentage = " << data.coverage_percentage << '\n'
+      io << "[coverage.targets." << key << ".status_counts]\n"
       data.status_counts.each do |code, count|
-        io.puts "#{toml_key(code)} = #{count}"
+        io << toml_key(code) << " = " << count << '\n'
       end
     end
     summary = coverage_info.summary
     io.puts
     io.puts "[coverage.summary]"
-    io.puts "total_tested = #{summary.total_tested}"
-    io.puts "total_dead = #{summary.total_dead}"
-    io.puts "overall_dead_link_percentage = #{summary.overall_dead_link_percentage}"
-    io.puts "overall_coverage_percentage = #{summary.overall_coverage_percentage}"
+    io << "total_tested = " << summary.total_tested << '\n'
+    io << "total_dead = " << summary.total_dead << '\n'
+    io << "overall_dead_link_percentage = " << summary.overall_dead_link_percentage << '\n'
+    io << "overall_coverage_percentage = " << summary.overall_coverage_percentage << '\n'
     io.puts "[coverage.summary.overall_status_counts]"
     summary.overall_status_counts.each do |code, count|
-      io.puts "#{toml_key(code)} = #{count}"
+      io << toml_key(code) << " = " << count << '\n'
     end
   end
 
@@ -940,8 +953,7 @@ module Deadfinder
   # location so downstream tools (GitHub code scanning, editors) can link
   # back to the page on which the broken URL was found.
   private def self.generate_sarif(io : IO, output_data : Hash(String, Array(String)),
-                                  dead_targets : Hash(String, String),
-                                  coverage_info : CoverageResult?) : Nil
+                                  dead_targets : Hash(String, String)) : Nil
     log = Sarif::Builder.build do |b|
       b.run("deadfinder", Deadfinder::VERSION) do |r|
         r.information_uri("https://github.com/hahwul/deadfinder")
@@ -966,36 +978,61 @@ module Deadfinder
             help_uri: "https://github.com/hahwul/deadfinder",
             level: Sarif::Level::Error,
           )
-
-          dead_targets.each do |target, status|
-            r.result do |rb|
-              rb.message("Dead target: #{target} (#{status})")
-              rb.rule_id("DEAD_TARGET")
-              rb.level(Sarif::Level::Error)
-              rb.location(uri: target)
-            end
-          end
         end
+      end
+    end
 
-        output_data.each do |target, urls|
-          urls.each do |url|
-            r.result do |rb|
-              rb.message("Dead link detected: #{url} (found on #{target})")
-              rb.rule_id("DEAD_LINK")
-              rb.level(Sarif::Level::Warning)
-              rb.location(uri: url)
-              rb.related_location(uri: target, message_text: "Referenced from this page")
+    # Keep the shard's rule metadata and result serialization, but avoid
+    # retaining a graph of locations and messages for every finding.
+    tool = log.runs.first.tool
+    rules = tool.driver.rules.not_nil!
+    JSON.build(io, indent: "  ") do |json|
+      json.object do
+        json.field "version", log.version
+        json.field "$schema", log.schema
+        json.field "runs" do
+          json.array do
+            json.object do
+              json.field "tool", tool
+              # The shard omits results entirely for a clean run.
+              if !dead_targets.empty? || output_data.any? { |_, urls| !urls.empty? }
+                json.field "results" do
+                  json.array { sarif_results(json, rules, output_data, dead_targets) }
+                end
+              end
             end
           end
         end
       end
     end
-    log.to_pretty_json(io)
+  end
+
+  private def self.sarif_results(json : JSON::Builder, rules, output_data, dead_targets) : Nil
+    dead_targets.each do |target, status|
+      result = Sarif::ResultBuilder.new
+      result.message("Dead target: #{target} (#{status})")
+      result.rule_id("DEAD_TARGET")
+      result.level(Sarif::Level::Error)
+      result.location(uri: target)
+      result.build(rules).to_json(json)
+    end
+
+    output_data.each do |target, urls|
+      urls.each do |url|
+        result = Sarif::ResultBuilder.new
+        result.message("Dead link detected: #{url} (found on #{target})")
+        result.rule_id("DEAD_LINK")
+        result.level(Sarif::Level::Warning)
+        result.location(uri: url)
+        result.related_location(uri: target, message_text: "Referenced from this page")
+        result.build(rules).to_json(json)
+      end
+    end
   end
 
   private def self.toml_key(key : String) : String
     # TOML keys with special chars need quoting
-    if key.matches?(/\A[a-zA-Z0-9_-]+\z/)
+    if !key.empty? && key.each_byte.all? { |byte| byte.chr.ascii_alphanumeric? || byte == '_'.ord || byte == '-'.ord }
       key
     else
       "\"#{toml_escape(key)}\""

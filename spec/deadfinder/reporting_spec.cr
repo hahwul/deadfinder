@@ -26,6 +26,31 @@ describe "reporting" do
     File.delete?(path) if path
   end
 
+  it "renders the same chart with standalone, SARIF and full coverage output" do
+    target = "https://example.test"
+    counts = {"200" => 5, "404" => 1}
+    Deadfinder.coverage_data[target] = Deadfinder::TargetCoverage.new(6, 1, counts)
+    Deadfinder.dead_targets[target] = "404"
+    options = default_test_options
+    options.coverage = true
+    path = File.tempname("deadfinder-chart", ".png")
+    options.visualize = path
+    Deadfinder.report_sink = IO::Memory.new
+    charts = ["json", "sarif", ""].map do |format|
+      options.output = format.empty? ? "" : "-"
+      options.output_format = format
+      Deadfinder.gen_output(options)
+      bytes = File.read(path)
+      File.delete(path)
+      bytes
+    end
+    charts.uniq.size.should eq 1
+    counts.should eq({"200" => 5, "404" => 1})
+  ensure
+    File.delete?(path) if path
+    Deadfinder.reset_report_sink
+  end
+
   describe "--fail-on-dead" do
     it "is off by default so a scan still exits 0" do
       Deadfinder::Options.new.fail_on_dead.should be_false
@@ -271,6 +296,17 @@ describe "reporting" do
       rules.should contain "DEAD_TARGET"
       results = run["results"].as_a
       results.map { |r| r["ruleId"].as_s }.should contain "DEAD_TARGET"
+    end
+
+    it "keeps streamed SARIF rule indices and related locations in order" do
+      target = "https://example.test"
+      Deadfinder.dead_targets[target] = "404"
+      Deadfinder.output[target] = [target + "/1", target + "/2"]
+      report = report_for("sarif", coverage: true)
+      report.should eq report_for("sarif")
+      results = JSON.parse(report)["runs"][0]["results"].as_a
+      results.map(&.["ruleIndex"].as_i).should eq [1, 0, 0]
+      results.last["relatedLocations"][0]["physicalLocation"]["artifactLocation"]["uri"].as_s.should eq target
     end
 
     it "declares no DEAD_TARGET rule in SARIF when nothing is dead" do

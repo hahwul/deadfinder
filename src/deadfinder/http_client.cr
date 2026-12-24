@@ -125,44 +125,40 @@ module Deadfinder
       # Returns a client the caller now owns exclusively, or nil when the pool
       # has nothing fresh for this origin.
       def checkout(key : String) : HTTP::Client?
-        expired = [] of HTTP::Client
-        client = nil
-        @mutex.synchronize do
-          if entries = @idle[key]?
-            now = HttpClient.monotonic_now
-            while entry = entries.pop?
-              @total -= 1
-              if now - entry.idle_since <= MAX_IDLE_AGE
-                client = entry.client
-                break
-              end
-              expired << entry.client
-            end
+        expired = @mutex.synchronize do
+          entries = @idle[key]?
+          return nil unless entries
+
+          # Each bucket is ordered by check-in time. If its newest entry
+          # expired, the entire bucket can be closed outside the lock.
+          if HttpClient.monotonic_now - entries.last.idle_since > MAX_IDLE_AGE
+            @idle.delete(key)
+            @total -= entries.size
+            entries
+          else
+            entry = entries.pop
+            @total -= 1
             @idle.delete(key) if entries.empty?
+            return entry.client
           end
         end
-        # Closed outside the lock: a socket close must not serialize every other
-        # fiber looking for a connection.
-        expired.each { |stale| close_quietly(stale) }
-        client
+        expired.each { |entry| close_quietly(entry.client) }
+        nil
       end
 
       def checkin(key : String, client : HTTP::Client) : Nil
-        evicted = [] of HTTP::Client
-        @mutex.synchronize do
+        evicted = @mutex.synchronize do
           entries = (@idle[key] ||= [] of Entry)
           if entries.size >= MAX_IDLE_PER_ORIGIN
-            evicted << client
-            @idle.delete(key) if entries.empty?
+            client
           else
             entries << Entry.new(client, HttpClient.monotonic_now)
             @total += 1
-            while @total > MAX_IDLE_TOTAL && (oldest = take_oldest)
-              evicted << oldest
-            end
+            # A single check-in can exceed the global cap by at most one.
+            take_oldest if @total > MAX_IDLE_TOTAL
           end
         end
-        evicted.each { |stale| close_quietly(stale) }
+        close_quietly(evicted) if evicted
       end
 
       def close_all : Nil
@@ -439,14 +435,22 @@ module Deadfinder
     # Request-line target for `uri`: an absolute URI when talking plain HTTP to
     # a forward proxy, an origin-form path otherwise.
     def self.request_path(uri : URI, options : Options) : String
-      target = String.build do |io|
-        if proxy_configured?(options) && uri.scheme == "http"
-          io << "http://" << uri.host
-          io << ':' << uri.port if uri.port
-        end
-        io << (uri.path.presence || "/")
-        io << '?' << uri.query if uri.query
-      end
+      path = uri.path.presence || "/"
+      query = uri.query
+      target = if proxy_configured?(options) && uri.scheme == "http"
+                 String.build do |io|
+                   io << "http://" << uri.host
+                   io << ':' << uri.port if uri.port
+                   io << path
+                   io << '?' << query if query
+                 end
+               elsif query
+                 "#{path}?#{query}"
+               else
+                 path
+               end
+      return target if target.each_byte.all? { |byte| 0x21 <= byte < 0x7F }
+
       # Crystal 1.22+ rejects a request target holding raw non-ASCII or control
       # bytes (a link to `/한글.html` was never checked), so percent-encode them
       # the way a browser does. `%XX` escapes and reserved characters stay as-is.
@@ -463,13 +467,14 @@ module Deadfinder
     # host pay two connect timeouts instead of one.
     def self.check(uri : URI, options : Options, headers : HTTP::Headers,
                    force_get : Bool = false, *, discard_body : Bool = false) : HTTP::Client::Response
+      policy = discard_body ? BodyPolicy::Discard : BodyPolicy::Keep
       case options.http_method
       when METHOD_GET
-        request_once(uri, options, headers, "GET", discard_body: discard_body)
+        request_once(uri, options, headers, "GET", policy)
       when METHOD_HEAD
         request_once(uri, options, headers, "HEAD")
       else
-        return request_once(uri, options, headers, "GET", discard_body: discard_body) if force_get
+        return request_once(uri, options, headers, "GET", policy) if force_get
 
         # `auto`: HEAD first, GET whenever the HEAD answer is untrustworthy —
         # see METHOD_AUTO for why a HEAD is never allowed to condemn a link.
@@ -493,7 +498,7 @@ module Deadfinder
            !options.dead_status?(head_response.status_code)
           head_response
         else
-          request_once(uri, options, headers, "GET", discard_body: discard_body)
+          request_once(uri, options, headers, "GET", policy)
         end
       end
     end
@@ -513,7 +518,7 @@ module Deadfinder
                    method : String = "GET") : {HTTP::Client::Response, URI}
       current = uri
       current_headers = headers
-      seen = Set(String).new
+      seen : Set(String)? = nil
       hops = 0
 
       loop do
@@ -535,8 +540,10 @@ module Deadfinder
         return {response, current} unless next_uri.host.presence
 
         # Stop on a redirect loop rather than burning every remaining hop.
-        seen << current.to_s
-        raise RedirectError.new("redirect loop at #{next_uri}") if seen.includes?(next_uri.to_s)
+        seen ||= Set{current.to_s}
+        unless seen.add?(next_uri.to_s)
+          raise RedirectError.new("redirect loop at #{next_uri}")
+        end
         raise RedirectError.new("too many redirects (more than #{max_redirects})") if hops >= max_redirects
 
         current_headers = strip_cross_origin_headers(current_headers, current, next_uri)
@@ -545,10 +552,29 @@ module Deadfinder
       end
     end
 
+    private enum BodyPolicy
+      Keep
+      Discard
+      Anchor
+    end
+
+    # Only a successful HTML representation can answer fragment checks.
+    # Keep returning the status so callers can distinguish transient errors.
+    def self.fetch_for_anchors(uri : URI, options : Options, headers : HTTP::Headers) : {Int32, String?}
+      response = request_once(uri, options, headers, "GET", BodyPolicy::Anchor)
+      {response.status_code, html_document?(response) ? response.body : nil}
+    end
+
+    private def self.html_document?(response : HTTP::Client::Response) : Bool
+      return false unless response.status.success?
+      media_type = response.headers["Content-Type"]?.try { |value| value.partition(';').first.strip.downcase }
+      media_type.in?("text/html", "application/xhtml+xml")
+    end
+
     # Claims the host slot with a permit in hand so busy connections cannot
     # bunch up scheduled requests. Releases the permit before any throttle wait.
     private def self.request_once(uri : URI, options : Options,
-                                  headers : HTTP::Headers, method : String, *, discard_body : Bool = false) : HTTP::Client::Response
+                                  headers : HTTP::Headers, method : String, policy : BodyPolicy = BodyPolicy::Keep) : HTTP::Client::Response
       key = origin_key(uri)
       delay = options.delay.milliseconds
       permits = Runner.permits(options.concurrency)
@@ -558,7 +584,7 @@ module Deadfinder
           remaining = @@throttle.reserve(key, delay)
           next remaining unless remaining.zero?
 
-          response = execute_request(uri, options, headers, method, key, discard_body)
+          response = execute_request(uri, options, headers, method, key, policy)
           if response.status_code.in?(429, 503) && (retry_after = parse_retry_after(response.headers["Retry-After"]?))
             @@throttle.penalize(key, Math.min(retry_after, options.timeout.seconds))
           end
@@ -569,7 +595,7 @@ module Deadfinder
     end
 
     private def self.execute_request(uri : URI, options : Options, headers : HTTP::Headers,
-                                     method : String, origin : String, discard_body : Bool) : HTTP::Client::Response
+                                     method : String, origin : String, policy : BodyPolicy) : HTTP::Client::Response
       # Only plain direct connections are pooled. With a proxy configured the
       # HTTPS path builds a client on top of a hand-rolled CONNECT tunnel whose
       # lifecycle this pool does not model, and the HTTP path aims every client
@@ -588,16 +614,21 @@ module Deadfinder
           host = uri.host.not_nil!
           request.headers["Host"] = (port = uri.port) ? "#{host}:#{port}" : host
         end
-        response = if discard_body
+        response = if policy.keep?
+                     client.exec(request)
+                   else
                      # Drain before returning a keep-alive client to the pool.
                      # A read error still closes the client and reaches retries.
                      client.exec(request) do |res|
-                       res.body_io?.try &.skip_to_end
-                       HTTP::Client::Response.new(res.status, headers: res.headers,
-                         status_message: res.status_message, version: res.version)
+                       if policy.anchor? && html_document?(res)
+                         res.consume_body_io
+                         res
+                       else
+                         res.body_io?.try &.skip_to_end
+                         HTTP::Client::Response.new(res.status, headers: res.headers,
+                           status_message: res.status_message, version: res.version)
+                       end
                      end
-                   else
-                     client.exec(request)
                    end
       rescue ex
         # The connection may be half-written or half-read; reusing it would

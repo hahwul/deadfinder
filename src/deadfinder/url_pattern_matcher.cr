@@ -1,6 +1,9 @@
 module Deadfinder
   module UrlPatternMatcher
     MAX_PATTERN_LENGTH = 1024
+    # A CLI run needs at most two filters. Keep a small FIFO for callers
+    # that run multiple jobs with different patterns in the same process.
+    private MAX_CACHED_PATTERNS = 64
 
     # Inherits from ArgumentError so existing `rescue ArgumentError`
     # sites in the runner continue to catch bad patterns uniformly.
@@ -78,10 +81,21 @@ module Deadfinder
       if pattern.size > MAX_PATTERN_LENGTH
         raise UnsafePatternError.new("Pattern exceeds #{MAX_PATTERN_LENGTH} characters (got #{pattern.size})")
       end
-      reject_catastrophic_backtracking!(pattern)
-
       @@regex_cache_mutex.synchronize do
-        @@regex_cache[pattern] ||= Regex.new(pattern)
+        if regex = @@regex_cache[pattern]?
+          return regex
+        end
+      end
+
+      reject_catastrophic_backtracking!(pattern)
+      compiled = Regex.new(pattern)
+      @@regex_cache_mutex.synchronize do
+        # Another caller may have compiled the same pattern in parallel.
+        if existing = @@regex_cache[pattern]?
+          return existing
+        end
+        @@regex_cache.shift if @@regex_cache.size >= MAX_CACHED_PATTERNS
+        @@regex_cache[pattern] = compiled
       end
     end
 

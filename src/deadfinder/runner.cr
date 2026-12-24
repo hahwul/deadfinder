@@ -127,7 +127,7 @@ module Deadfinder
     @@permits = RequestPermits.new(1)
 
     # Requests currently being made, keyed by URL. See `resolve_status`.
-    @@inflight = {} of String => Channel(Nil)
+    @@inflight = {} of String => Channel(Nil)?
     @@shared_mutex = Mutex.new
 
     # Fragment names per document, read at most once per run however many
@@ -154,9 +154,19 @@ module Deadfinder
     # relevant to back-to-back runs in one process (tests, embedded usage).
     def self.reset_shared_state : Nil
       @@shared_mutex.synchronize do
-        @@inflight.each_value(&.close)
+        @@inflight.each_value { |waiters| waiters.try &.close }
         @@inflight.clear
         @@anchor_ids.clear
+      end
+    end
+
+    # Called under @@shared_mutex after checking the corresponding cache.
+    # An absent key is unclaimed, nil marks an owner with no waiters.
+    private def claim_request(key : String) : Channel(Nil)?
+      if @@inflight.has_key?(key)
+        @@inflight[key] ||= Channel(Nil).new
+      else
+        @@inflight[key] = nil
       end
     end
 
@@ -175,6 +185,60 @@ module Deadfinder
             mutex : Mutex)
       Deadfinder::Logger.apply_options(options)
 
+      status, links = load_page(target, options)
+      grouped, own_anchors, own_ids = links
+
+      # At most one worker per request: with several targets in flight the
+      # fiber count is multiplied by the number of targets, and a page with
+      # three links has no use for fifty idle fibers. (Fewer workers than `-c`
+      # costs nothing: the global permit pool bounds concurrency.)
+      Deadfinder.each_concurrently(grouped, options.concurrency) do |(request, linked_urls)|
+        check_request(request, linked_urls, target, options, output, coverage_data, status_cache, mutex)
+      end
+
+      # Fragment targets are verified in a second, opt-in pass so the default
+      # path never pays for reading a response body. It reuses `grouped`, so a
+      # document that many fragments point at is still opened only once.
+      verify_anchors(target, grouped, options, output, coverage_data, status_cache, mutex) if options.check_anchors
+
+      # Same-page fragments count like any other checked link, under the status
+      # the page itself answered with, so coverage stays `total ==
+      # sum(status_counts)` with them in it.
+      unless own_anchors.empty?
+        if options.verbose && !Deadfinder::Logger.silent?
+          own_anchors.each { |url, _| Deadfinder::Logger.verbose_ok "[#{status}] #{url}" }
+        end
+        if options.coverage
+          mutex.synchronize do
+            entry = (coverage_data[target] ||= TargetCoverage.new)
+            entry.record(status.to_s, own_anchors.size, dead: false)
+          end
+        end
+      end
+      if own_ids
+        report_missing_anchors(own_ids, own_anchors, target, options, output, coverage_data, mutex)
+      end
+
+      # A slow log sink must not hold up updates from unrelated targets.
+      if options.coverage && !Deadfinder::Logger.silent?
+        counts = mutex.synchronize do
+          coverage_data[target]?.try { |data| {data.dead, data.total} }
+        end
+        if counts && counts.last > 0
+          dead, total = counts
+          percentage = ((dead.to_f / total) * 100).round(2)
+          Deadfinder::Logger.sub_info "Coverage: #{dead}/#{total} URLs are dead links (#{percentage}%)"
+        end
+      end
+
+      Deadfinder::Logger.sub_complete "Task completed"
+    rescue ex
+      Deadfinder::Logger.error "[#{ex}] #{target}"
+    end
+
+    # Keep the response body off the worker's stack during link checks.
+    # An embedded caller may scan many large documents concurrently.
+    private def load_page(target : String, options : Options)
       headers = HttpClient.build_headers(options.headers, options.user_agent)
 
       uri = URI.parse(target)
@@ -204,46 +268,7 @@ module Deadfinder
         Deadfinder.record_dead_target(target, response.status_code, options)
       end
 
-      grouped, own_anchors, own_ids = prepare_links(response, final_uri, options)
-
-      # At most one worker per request: with several targets in flight the
-      # fiber count is multiplied by the number of targets, and a page with
-      # three links has no use for fifty idle fibers. (Fewer workers than `-c`
-      # costs nothing: the global permit pool bounds concurrency.)
-      Deadfinder.each_concurrently(grouped, options.concurrency) do |(request, linked_urls)|
-        check_request(request, linked_urls, target, options, output, coverage_data, status_cache, mutex)
-      end
-
-      # Fragment targets are verified in a second, opt-in pass so the default
-      # path never pays for reading a response body. It reuses `grouped`, so a
-      # document that many fragments point at is still opened only once.
-      verify_anchors(target, grouped, options, output, coverage_data, status_cache, mutex) if options.check_anchors
-
-      # Same-page fragments count like any other checked link, under the status
-      # the page itself answered with, so coverage stays `total ==
-      # sum(status_counts)` with them in it.
-      own_anchors.each do |(url, _)|
-        record_status(target, url, response.status_code, options, output, coverage_data, mutex)
-      end
-      if own_ids
-        report_missing_anchors(own_ids, own_anchors, target, options, output, coverage_data, mutex)
-      end
-
-      # Log coverage summary
-      if options.coverage && !Deadfinder::Logger.silent?
-        mutex.synchronize do
-          if data = coverage_data[target]?
-            if data.total > 0
-              percentage = ((data.dead.to_f / data.total) * 100).round(2)
-              Deadfinder::Logger.sub_info "Coverage: #{data.dead}/#{data.total} URLs are dead links (#{percentage}%)"
-            end
-          end
-        end
-      end
-
-      Deadfinder::Logger.sub_complete "Task completed"
-    rescue ex
-      Deadfinder::Logger.error "[#{ex}] #{target}"
+      {response.status_code, prepare_links(response, final_uri, options)}
     end
 
     # Keep only copied URLs and any local IDs after parsing. No Lexbor nodes
@@ -287,8 +312,12 @@ module Deadfinder
                URI.parse(base_url) rescue base_url
              end
       resolved_urls = Set(String).new
-      all_links.each do |node|
-        if url = Deadfinder.generate_url(node, base)
+      fragments = [] of String if options.check_anchors
+      all_links.each do |raw|
+        node = Deadfinder.clean_link(raw)
+        if node.starts_with?('#')
+          fragments.try &.push(node)
+        elsif url = Deadfinder.resolve_link(node, base)
           resolved_urls << url
         end
       end
@@ -298,20 +327,13 @@ module Deadfinder
       # against the response we already fetched.
       own_document : String? = nil
       own_request : String? = nil
-      if options.check_anchors
-        doc_url = document_url(base_url)
+      if fragments
         final_document = document_url(final_url)
+        doc_url = base_url == final_url ? final_document : document_url(base_url)
         verifiable = response.status.success? && !options.dead_status?(response.status_code)
         if verifiable
           own_document = final_document
           own_request = request_url(final_url)
-        end
-        all_links.each do |node|
-          node = Deadfinder.clean_link(node)
-          next unless node.starts_with?('#')
-          url = doc_url + node
-          next if doc_url == final_document && !(verifiable && checkable_fragment(url))
-          resolved_urls << url
         end
       end
 
@@ -331,6 +353,23 @@ module Deadfinder
         end
       end
 
+      # Fragment-only references follow explicit URLs in discovery order.
+      # When the base belongs to this page we already know the document,
+      # so no request URL needs to be sliced or looked up a second time.
+      if fragments && doc_url
+        fragments.each do |node|
+          url = doc_url + node
+          next unless resolved_urls.add?(url)
+          if doc_url == final_document
+            if own_document && (fragment = checkable_fragment(node))
+              own_anchors << {url, fragment}
+            end
+          else
+            (grouped[doc_url] ||= [] of String) << url
+          end
+        end
+      end
+
       own_ids = element_ids(page) unless own_anchors.empty?
       {grouped, own_anchors, own_ids}
     ensure
@@ -346,11 +385,23 @@ module Deadfinder
       status_code = resolve_status(request, status_cache, mutex, options)
       # One request, but every link that pointed at it is recorded, so
       # fragment variants are neither lost nor re-fetched.
-      linked_urls.each do |url|
-        if status_code == ERROR_STATUS
-          record_dead(target, url, "error", options, output, coverage_data, mutex)
-        else
-          record_status(target, url, status_code, options, output, coverage_data, mutex)
+      return if linked_urls.empty?
+      failed = status_code == ERROR_STATUS
+      dead = failed || options.dead_status?(status_code)
+      unless failed || Deadfinder::Logger.silent?
+        if dead
+          linked_urls.each { |url| Deadfinder::Logger.found "[#{status_code}] #{url}" }
+        elsif options.verbose
+          linked_urls.each { |url| Deadfinder::Logger.verbose_ok "[#{status_code}] #{url}" }
+        end
+      end
+      return unless dead || options.coverage
+
+      mutex.synchronize do
+        (output[target] ||= [] of String).concat(linked_urls) if dead
+        if options.coverage
+          entry = (coverage_data[target] ||= TargetCoverage.new)
+          entry.record(failed ? "error" : status_code.to_s, linked_urls.size, dead: dead)
         end
       end
     rescue ex
@@ -389,12 +440,13 @@ module Deadfinder
       loop do
         pending = nil
 
-        @@shared_mutex.synchronize do
-          if cached = mutex.synchronize { status_cache[url]? }
+        # Hold the cache lock through the claim so an owner cannot publish
+        # and retire between the miss and registration. Hits take one lock.
+        mutex.synchronize do
+          if cached = status_cache[url]?
             return cached
           end
-          pending = @@inflight[url]?
-          @@inflight[url] = Channel(Nil).new if pending.nil?
+          pending = @@shared_mutex.synchronize { claim_request(url) }
         end
 
         if pending
@@ -535,9 +587,9 @@ module Deadfinder
     # A fragment is a client-side anchor and never reaches the server, so it is
     # dropped from the URL that is actually requested.
     private def request_url(url : String) : String
-      idx = url.index('#')
+      idx = url.byte_index('#')
       return url if idx.nil? || idx == 0
-      url[0, idx]
+      url.byte_slice(0, idx)
     end
 
     # `request_url`, spelled the way `generate_url` resolves a link to the same
@@ -561,49 +613,6 @@ module Deadfinder
         return Deadfinder.generate_url(href, page_url) || page_url
       end
       page_url
-    end
-
-    private def record_status(target : String, url : String, status_code : Int32,
-                              options : Options,
-                              output : Hash(String, Array(String)),
-                              coverage_data : Hash(String, TargetCoverage),
-                              mutex : Mutex) : Nil
-      if options.dead_status?(status_code)
-        Deadfinder::Logger.found "[#{status_code}] #{url}" unless Deadfinder::Logger.silent?
-        return record_dead(target, url, status_code.to_s, options, output, coverage_data, mutex)
-      end
-
-      Deadfinder::Logger.verbose_ok "[#{status_code}] #{url}" if options.verbose
-      # Skip the mutex entirely on the common "alive + no coverage" path
-      # so we don't serialize every live link on the cache-set mutex.
-      return unless options.coverage
-      mutex.synchronize do
-        entry = (coverage_data[target] ||= TargetCoverage.new)
-        entry.total += 1
-        key = status_code.to_s
-        entry.status_counts[key] = (entry.status_counts[key]? || 0) + 1
-      end
-    end
-
-    # Adds a dead `url` to the report and, with coverage on, counts it as dead
-    # under `status_key` in the status histogram. A nil key leaves the
-    # histogram alone (see `verify_anchors`).
-    private def record_dead(target : String, url : String, status_key : String?,
-                            options : Options,
-                            output : Hash(String, Array(String)),
-                            coverage_data : Hash(String, TargetCoverage),
-                            mutex : Mutex) : Nil
-      mutex.synchronize do
-        (output[target] ||= [] of String) << url
-        next unless options.coverage
-        entry = (coverage_data[target] ||= TargetCoverage.new)
-        entry.dead += 1
-        # Missing anchors already contributed their successful HTTP status.
-        if status_key
-          entry.total += 1
-          entry.status_counts[status_key] = (entry.status_counts[status_key]? || 0) + 1
-        end
-      end
     end
 
     private def filter_links(links : Hash(String, Array(String)), pattern : String, *, ignore : Bool) : Nil
@@ -705,19 +714,22 @@ module Deadfinder
       # per fragment.
       pending = {} of String => Array(Tuple(String, String))
 
-      mutex.synchronize do
-        grouped.each do |request, linked_urls|
-          status = status_cache[request]?
-          next unless status && status >= 200 && status < 300
-          # A 2xx listed in `--dead-status` was already recorded dead by the
-          # link pass; checking its anchors would count the same link twice.
-          next if options.dead_status?(status)
-          linked_urls.each do |url|
-            fragment = checkable_fragment(url)
-            next unless fragment
-            (pending[request] ||= [] of Tuple(String, String)) << {url, fragment}
+      grouped.each do |request, linked_urls|
+        # A unique URL with no fragment needs neither a status lookup nor
+        # a document read. Only the cache lookup itself needs the lock.
+        next if linked_urls.size == 1 && linked_urls.first == request
+        status = mutex.synchronize { status_cache[request]? }
+        next unless status && status >= 200 && status < 300
+        # A 2xx listed in --dead-status was already recorded by the link pass.
+        next if options.dead_status?(status)
+
+        entries = [] of Tuple(String, String)
+        linked_urls.each do |url|
+          if fragment = checkable_fragment(url)
+            entries << {url, fragment}
           end
         end
+        pending[request] = entries unless entries.empty?
       end
 
       Deadfinder.each_concurrently(pending, options.concurrency) do |(request, entries)|
@@ -744,17 +756,18 @@ module Deadfinder
                                        output : Hash(String, Array(String)),
                                        coverage_data : Hash(String, TargetCoverage),
                                        mutex : Mutex) : Nil
-      entries.each do |(url, fragment)|
+      missing = entries.compact_map do |url, fragment|
         next if ids.includes?(fragment)
-        # Deliberately not "[404]": a live page missing an anchor is a
-        # different defect from a page that does not exist, and the log
-        # line has to say which one the user is looking at.
         Deadfinder::Logger.found "[anchor-missing] #{url}" unless Deadfinder::Logger.silent?
-        # `status_counts` is left alone on purpose: it is a histogram of HTTP
-        # statuses and this URL really did answer 2xx — only `dead` changes.
-        # No dedupe guard is needed: only alive 2xx URLs get here, which
-        # `record_status` never recorded as dead.
-        record_dead(target, url, nil, options, output, coverage_data, mutex)
+        url
+      end
+      return if missing.empty?
+
+      # The HTTP pass already counted these links as successful. Only the
+      # number of dead links changes when a fragment is missing.
+      mutex.synchronize do
+        (output[target] ||= [] of String).concat(missing)
+        coverage_data[target].dead += missing.size if options.coverage
       end
     end
 
@@ -776,8 +789,7 @@ module Deadfinder
 
         @@shared_mutex.synchronize do
           return @@anchor_ids[url] if @@anchor_ids.has_key?(url)
-          pending = @@inflight[key]?
-          @@inflight[key] = Channel(Nil).new if pending.nil?
+          pending = claim_request(key)
         end
 
         if pending
@@ -805,14 +817,10 @@ module Deadfinder
     private def fetch_anchor_ids(url : String, options : Options) : Tuple(Set(String)?, Bool)
       uri = URI.parse(url)
       headers = HttpClient.build_headers(options.worker_headers, options.user_agent)
-      response, _ = HttpClient.fetch(uri, options, headers)
-      status = response.status_code
-      return {nil, status != 429 && status < 500} unless response.status.success?
+      status, body = HttpClient.fetch_for_anchors(uri, options, headers)
+      return {nil, status != 429 && status < 500} unless body
 
-      media_type = response.headers["Content-Type"]?.try { |value| value.partition(';').first.strip.downcase }
-      return {nil, true} unless media_type.in?("text/html", "application/xhtml+xml")
-
-      page = Lexbor::Parser.new(response.body)
+      page = Lexbor::Parser.new(body)
       {element_ids(page), true}
     ensure
       page.try &.free
@@ -846,11 +854,13 @@ module Deadfinder
     # client-side route of a hash-routed app (Docsify, hashbang SPAs), not an
     # element id, so it is left alone too.
     private def checkable_fragment(url : String) : String?
-      idx = url.index('#')
+      idx = url.byte_index('#')
       return nil if idx.nil?
 
-      raw = url[(idx + 1)..].partition(":~:")[0]
-      return nil if raw.empty?
+      start = idx + 1
+      finish = url.byte_index(":~:", start) || url.bytesize
+      return nil if start == finish
+      raw = url.byte_slice(start, finish - start)
 
       decoded = begin
         URI.decode(raw)
