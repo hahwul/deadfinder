@@ -121,9 +121,14 @@ jobs:
       - name: Normalize dispatch version
         if: github.event_name == 'workflow_dispatch'
         id: normalize
+        env:
+          RAW_VERSION: ${{ inputs.version }}
         run: |
-          RAW_VERSION="${{ inputs.version }}"
           VERSION="${RAW_VERSION#v}"
+          if [[ ! "$VERSION" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
+            echo "::error::Invalid Docker version tag"
+            exit 1
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Extract Docker metadata (tags)
@@ -132,7 +137,7 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
-            type=ref,event=branch
+            type=ref,event=branch,enable=${{ github.event_name == 'push' }}
             type=semver,pattern={{version}},enable=${{ github.event_name == 'release' }}
             type=semver,pattern={{major}}.{{minor}},enable=${{ github.event_name == 'release' }}
             type=raw,value=latest,enable=${{ github.event_name == 'release' }}
