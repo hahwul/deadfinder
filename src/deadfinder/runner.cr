@@ -529,7 +529,7 @@ module Deadfinder
                           force_get : Bool = false) : {HTTP::Client::Response, URI}
       uri = URI.parse(url)
       headers = HttpClient.build_headers(options.worker_headers, options.user_agent)
-      {HttpClient.check(uri, options, headers, force_get), uri}
+      {HttpClient.check(uri, options, headers, force_get, discard_body: true), uri}
     end
 
     # A fragment is a client-side anchor and never reaches the server, so it is

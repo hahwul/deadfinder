@@ -455,21 +455,21 @@ module Deadfinder
 
     # Runs a single link status check against `uri`, honoring `--method`.
     # Redirects are never followed here: the 30x status is itself the reported
-    # result (`--include30x`). Only the status and headers are retained.
+    # result (`--include30x`). The runner opts out of retaining GET bodies.
     #
     # `force_get` is set by the retry loop once an attempt for this URL has
     # already failed at the transport level: the HEAD probe has nothing left to
     # prove there, and re-running it would make every retry of an unreachable
     # host pay two connect timeouts instead of one.
     def self.check(uri : URI, options : Options, headers : HTTP::Headers,
-                   force_get : Bool = false) : HTTP::Client::Response
+                   force_get : Bool = false, *, discard_body : Bool = false) : HTTP::Client::Response
       case options.http_method
       when METHOD_GET
-        request_once(uri, options, headers, "GET", discard_body: true)
+        request_once(uri, options, headers, "GET", discard_body: discard_body)
       when METHOD_HEAD
         request_once(uri, options, headers, "HEAD")
       else
-        return request_once(uri, options, headers, "GET", discard_body: true) if force_get
+        return request_once(uri, options, headers, "GET", discard_body: discard_body) if force_get
 
         # `auto`: HEAD first, GET whenever the HEAD answer is untrustworthy —
         # see METHOD_AUTO for why a HEAD is never allowed to condemn a link.
@@ -493,7 +493,7 @@ module Deadfinder
            !options.dead_status?(head_response.status_code)
           head_response
         else
-          request_once(uri, options, headers, "GET", discard_body: true)
+          request_once(uri, options, headers, "GET", discard_body: discard_body)
         end
       end
     end
