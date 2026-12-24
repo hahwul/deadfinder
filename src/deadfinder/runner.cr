@@ -219,15 +219,15 @@ module Deadfinder
         report_missing_anchors(own_ids, own_anchors, target, options, output, coverage_data, mutex)
       end
 
-      # Log coverage summary
+      # A slow log sink must not hold up updates from unrelated targets.
       if options.coverage && !Deadfinder::Logger.silent?
-        mutex.synchronize do
-          if data = coverage_data[target]?
-            if data.total > 0
-              percentage = ((data.dead.to_f / data.total) * 100).round(2)
-              Deadfinder::Logger.sub_info "Coverage: #{data.dead}/#{data.total} URLs are dead links (#{percentage}%)"
-            end
-          end
+        counts = mutex.synchronize do
+          coverage_data[target]?.try { |data| {data.dead, data.total} }
+        end
+        if counts && counts.last > 0
+          dead, total = counts
+          percentage = ((dead.to_f / total) * 100).round(2)
+          Deadfinder::Logger.sub_info "Coverage: #{dead}/#{total} URLs are dead links (#{percentage}%)"
         end
       end
 
