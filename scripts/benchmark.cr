@@ -106,11 +106,25 @@ sitemap = String.build do |io|
 end
 WebMock.stub(:get, target).to_return(body: sitemap)
 WebMock.stub(:get, "#{target}/only").to_return(body: "")
-measure("Text sitemap") do
+measure("Text sitemap (duplicates)") do
   Deadfinder.reset_state
   Deadfinder.run_sitemap(target, options)
   raise "bad sitemap" unless Deadfinder.dead_targets.empty?
 end
+
+WebMock.reset
+unique_sitemap = String.build do |io|
+  10000.times { |i| io.puts "#{target}/page/#{i}" }
+end
+WebMock.stub(:get, target).to_return(body: unique_sitemap)
+WebMock.stub(:get, "#{target}/page/0").to_return(status: 404)
+options.limit = 1
+measure("Text sitemap (unique, limit 1)") do
+  Deadfinder.reset_state
+  Deadfinder.run_sitemap(target, options)
+  raise "wrong sitemap limit" unless Deadfinder.dead_targets == {"#{target}/page/0" => "404"}
+end
+options.limit = 0
 
 Deadfinder.reset_state
 10000.times { |i| Deadfinder.dead_targets["#{target}/#{i}"] = "404" }
@@ -118,10 +132,14 @@ options.output = File::NULL
 options.output_format = "json"
 measure("Dead targets") { Deadfinder.gen_output(options) }
 
-Deadfinder::Logger.sink = File.open(File::NULL, "w")
-Deadfinder::Logger.silent = false
-measure("Buffered logs") do
-  Deadfinder::Logger.buffered do
-    10000.times { Deadfinder::Logger.found "[404] https://example.test/missing" }
+File.open(File::NULL, "w") do |sink|
+  Deadfinder::Logger.sink = sink
+  Deadfinder::Logger.silent = false
+  measure("Buffered logs") do
+    Deadfinder::Logger.buffered do
+      10000.times { Deadfinder::Logger.found "[404] https://example.test/missing" }
+    end
   end
+ensure
+  Deadfinder::Logger.reset_sink
 end
