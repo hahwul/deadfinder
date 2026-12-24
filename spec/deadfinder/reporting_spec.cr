@@ -223,6 +223,20 @@ describe "reporting" do
     end
   end
 
+  it "deduplicates after scrubbing without changing later groups or scans" do
+    links = ["bad\xff", "bad\xfe", "ok", "ok"]
+    Deadfinder.output["first"] = links
+    Deadfinder.output["empty"] = [] of String
+    Deadfinder.output["last"] = ["ok"]
+    2.times do
+      json = JSON.parse(report_for("json"))
+      json["first"].as_a.map(&.as_s).should eq ["bad�", "ok"]
+      json["empty"].as_a.should be_empty
+      json["last"].as_a.map(&.as_s).should eq ["ok"]
+    end
+    links.should eq ["bad\xff", "bad\xfe", "ok", "ok"]
+  end
+
   describe "dead_targets in the output" do
     it "is absent from JSON when nothing is dead" do
       json = JSON.parse(report_for("json"))

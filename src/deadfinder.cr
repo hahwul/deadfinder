@@ -649,10 +649,7 @@ module Deadfinder
       # Keys are scrubbed last because `in_target_order` looks them up raw.
       # ponytail: two targets that differ only in their invalid bytes scrub to
       # one key and the later one wins; merge the entries if that ever matters.
-      output_data = Hash(String, Array(String)).new(initial_capacity: @@output.size)
-      report_keys(@@output).each do |target, urls|
-        output_data[target] = urls.map(&.scrub).uniq!
-      end
+      output_data = report_keys(@@output)
       dead_targets = report_keys(@@dead_targets)
 
       write_report(options.output) do |io, stdout|
@@ -700,6 +697,17 @@ module Deadfinder
     io_error "Failed to write output file #{path}: #{ex.message}" unless path == STDOUT_FILENAME
   end
 
+  # Writers consume each group immediately. Retain at most one extra
+  # page of URLs and never mutate the scan or leak the scratch array.
+  private def self.each_report_group(output_data : Hash(String, Array(String)), &)
+    scratch = [] of String
+    output_data.each do |target, urls|
+      scratch.clear
+      urls.each { |url| scratch << url.scrub }
+      yield target, scratch.uniq!
+    end
+  end
+
   private def self.generate_json(io : IO, output_data : Hash(String, Array(String)),
                                  dead_targets : Hash(String, String),
                                  coverage_info : CoverageResult?) : Nil
@@ -719,7 +727,7 @@ module Deadfinder
   end
 
   private def self.links_to_json(json : JSON::Builder, output_data : Hash(String, Array(String)))
-    output_data.each do |target, urls|
+    each_report_group(output_data) do |target, urls|
       json.field target do
         json.array { urls.each { |url| json.string url } }
       end
@@ -848,7 +856,7 @@ module Deadfinder
   end
 
   private def self.links_to_yaml(yaml : YAML::Builder, output_data : Hash(String, Array(String)))
-    output_data.each do |target, urls|
+    each_report_group(output_data) do |target, urls|
       yaml.scalar target
       yaml.sequence { urls.each { |url| yaml.scalar url } }
     end
@@ -874,7 +882,7 @@ module Deadfinder
                                 coverage_info : CoverageResult?) : Nil
     CSV.build(io) do |csv|
       csv.row "target", "url"
-      output_data.each do |target, urls|
+      each_report_group(output_data) do |target, urls|
         urls.each { |url| csv.row target, url }
       end
 
@@ -913,7 +921,7 @@ module Deadfinder
                                  dead_targets : Hash(String, String),
                                  coverage_info : CoverageResult?) : Nil
     io.puts "[dead_links]" if coverage_info
-    output_data.each do |target, urls|
+    each_report_group(output_data) do |target, urls|
       io << toml_key(target) << " = ["
       urls.each_with_index do |url, i|
         io << ", " unless i.zero?
@@ -1032,7 +1040,7 @@ module Deadfinder
       result.build(rules).to_json(json)
     end
 
-    output_data.each do |target, urls|
+    each_report_group(output_data) do |target, urls|
       urls.each do |url|
         result = Sarif::ResultBuilder.new
         result.message("Dead link detected: #{url} (found on #{target})")
