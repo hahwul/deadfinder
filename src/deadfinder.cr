@@ -556,7 +556,6 @@ module Deadfinder
   end
 
   private def self.aggregate_coverage(*, include_targets : Bool, snapshot : Bool = false) : CoverageResult
-    coverage_summary = Hash(String, CoverageTarget).new(initial_capacity: include_targets ? @@coverage_data.size : 0)
     total_all_tested = 0
     total_all_dead = 0
     overall_status_counts = {} of String => Int32
@@ -568,10 +567,16 @@ module Deadfinder
     # every TargetCoverage. Entries in the shallow copy stay read-only.
     merged = @@coverage_data
     unless @@dead_targets.empty?
-      merged = merged.dup
-      @@dead_targets.each_key { |target| merged[target] ||= TargetCoverage.new }
+      # Missing rows all have the same read-only zero counts.
+      empty = TargetCoverage.new
+      @@dead_targets.each_key do |target|
+        next if merged.has_key?(target)
+        merged = merged.dup if merged.same?(@@coverage_data)
+        merged[target] = empty
+      end
     end
 
+    coverage_summary = Hash(String, CoverageTarget).new(initial_capacity: include_targets ? merged.size : 0)
     in_target_order(merged).each do |target, data|
       total = data.total
       dead = data.dead
