@@ -290,11 +290,18 @@ module Deadfinder
       filter_links(links, options.ignore, ignore: true)
 
       all_links = Set(String).new
-      links.each_value { |urls| all_links.concat(urls) }
+      # Discovery and logging follow selector order, independent of the DOM.
+      ALL_SELECTORS.each_key do |type|
+        if urls = links[type]?
+          all_links.concat(urls)
+        end
+      end
       unless Deadfinder::Logger.silent?
         total_links_count = all_links.size
-        link_info = links.compact_map { |type, urls|
-          "#{type}:#{urls.size}" if urls.size > 0
+        link_info = ALL_SELECTORS.keys.compact_map { |type|
+          if (urls = links[type]?) && !urls.empty?
+            "#{type}:#{urls.size}"
+          end
         }.join(" / ")
         if link_info.empty?
           # Say so explicitly: silence here used to be indistinguishable from a
@@ -629,8 +636,7 @@ module Deadfinder
     end
 
     private def extract_links(page : Lexbor::Parser)
-      # Keep the original type order even when tags occur in another order.
-      links = ALL_SELECTORS.transform_values { [] of String }
+      links = {} of String => Array(String)
       base_href = nil
       page.css(LINK_TAGS) do |element|
         tag = element.tag_id
@@ -641,10 +647,11 @@ module Deadfinder
         end
         BY_TAG[tag].each do |type, (_, attr)|
           next unless val = element.attribute_by(attr)
-          urls = links[type]
+          next if val.empty?
+          urls = links[type] ||= [] of String
           if attr == "srcset"
             parse_srcset(val, urls)
-          elsif !val.empty?
+          else
             urls << val
           end
         end
