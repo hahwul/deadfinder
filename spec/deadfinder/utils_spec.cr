@@ -181,3 +181,11 @@ describe "Deadfinder.http_target_error" do
     reason.not_nil!.should contain "missing host"
   end
 end
+
+describe "Deadfinder.http_target?" do
+  it "agrees with diagnostic validation for bulk input" do
+    ["example.test", " HTTP://Example.test ", "hTTps://example.test/a", "https:///x", "file:///tmp", "http:relative", "hosts.test", ""].each do |url|
+      Deadfinder.http_target?(url).should eq Deadfinder.http_target_error(url).nil?
+    end
+  end
+end
