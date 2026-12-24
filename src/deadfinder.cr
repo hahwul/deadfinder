@@ -620,7 +620,7 @@ module Deadfinder
         when "csv"
           generate_csv(io, output_data, dead_targets, coverage_info)
         when "toml"
-          io << generate_toml(output_data, dead_targets, coverage_info)
+          generate_toml(io, output_data, dead_targets, coverage_info)
         when "sarif"
           generate_sarif(io, output_data, dead_targets, coverage_info)
           io.puts if stdout
@@ -865,62 +865,52 @@ module Deadfinder
     end
   end
 
-  private def self.generate_toml(output_data : Hash(String, Array(String)),
+  private def self.generate_toml(io : IO, output_data : Hash(String, Array(String)),
                                  dead_targets : Hash(String, String),
-                                 coverage_info : CoverageResult?) : String
-    lines = [] of String
-
-    if coverage_info
-      lines << "[dead_links]"
-      output_data.each do |target, urls|
-        lines << "#{toml_key(target)} = #{toml_array(urls)}"
-      end
-      append_toml_dead_targets(lines, dead_targets)
-      lines << ""
-      lines << "[coverage.targets]"
-      coverage_info.targets.each do |target, data|
-        lines << "[coverage.targets.#{toml_key(target)}]"
-        lines << "total_tested = #{data.total_tested}"
-        lines << "dead_links = #{data.dead_links}"
-        lines << "dead_link_percentage = #{data.dead_link_percentage}"
-        # Deprecated alias of dead_link_percentage.
-        lines << "coverage_percentage = #{data.coverage_percentage}"
-        lines << "[coverage.targets.#{toml_key(target)}.status_counts]"
-        data.status_counts.each do |code, count|
-          lines << "#{toml_key(code)} = #{count}"
-        end
-      end
-      lines << ""
-      lines << "[coverage.summary]"
-      lines << "total_tested = #{coverage_info.summary.total_tested}"
-      lines << "total_dead = #{coverage_info.summary.total_dead}"
-      lines << "overall_dead_link_percentage = #{coverage_info.summary.overall_dead_link_percentage}"
-      # Deprecated alias of overall_dead_link_percentage.
-      lines << "overall_coverage_percentage = #{coverage_info.summary.overall_coverage_percentage}"
-      lines << "[coverage.summary.overall_status_counts]"
-      coverage_info.summary.overall_status_counts.each do |code, count|
-        lines << "#{toml_key(code)} = #{count}"
-      end
-    else
-      output_data.each do |target, urls|
-        lines << "#{toml_key(target)} = #{toml_array(urls)}"
-      end
-      # Must come after the bare top-level pairs: everything following a TOML
-      # table header belongs to that table.
-      append_toml_dead_targets(lines, dead_targets)
+                                 coverage_info : CoverageResult?) : Nil
+    io.puts "[dead_links]" if coverage_info
+    output_data.each do |target, urls|
+      io.puts "#{toml_key(target)} = #{toml_array(urls)}"
     end
 
-    lines.join("\n") + "\n"
-  end
+    # Table headers must follow all bare top-level pairs.
+    unless dead_targets.empty?
+      io.puts if coverage_info || !output_data.empty?
+      io.puts "[dead_targets]"
+      dead_targets.each do |target, status|
+        io.puts "#{toml_key(target)} = \"#{toml_escape(status)}\""
+      end
+    end
 
-  # See `dead_targets_to_json`: no table header at all when there is nothing
-  # to report.
-  private def self.append_toml_dead_targets(lines : Array(String), dead_targets : Hash(String, String)) : Nil
-    return if dead_targets.empty?
-    lines << "" unless lines.empty?
-    lines << "[dead_targets]"
-    dead_targets.each do |target, status|
-      lines << "#{toml_key(target)} = \"#{toml_escape(status)}\""
+    unless coverage_info
+      io.puts if output_data.empty? && dead_targets.empty?
+      return
+    end
+
+    io.puts
+    io.puts "[coverage.targets]"
+    coverage_info.targets.each do |target, data|
+      key = toml_key(target)
+      io.puts "[coverage.targets.#{key}]"
+      io.puts "total_tested = #{data.total_tested}"
+      io.puts "dead_links = #{data.dead_links}"
+      io.puts "dead_link_percentage = #{data.dead_link_percentage}"
+      io.puts "coverage_percentage = #{data.coverage_percentage}"
+      io.puts "[coverage.targets.#{key}.status_counts]"
+      data.status_counts.each do |code, count|
+        io.puts "#{toml_key(code)} = #{count}"
+      end
+    end
+    summary = coverage_info.summary
+    io.puts
+    io.puts "[coverage.summary]"
+    io.puts "total_tested = #{summary.total_tested}"
+    io.puts "total_dead = #{summary.total_dead}"
+    io.puts "overall_dead_link_percentage = #{summary.overall_dead_link_percentage}"
+    io.puts "overall_coverage_percentage = #{summary.overall_coverage_percentage}"
+    io.puts "[coverage.summary.overall_status_counts]"
+    summary.overall_status_counts.each do |code, count|
+      io.puts "#{toml_key(code)} = #{count}"
     end
   end
 
