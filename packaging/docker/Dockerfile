@@ -34,6 +34,7 @@ LABEL "com.github.actions.color"="red"
 
 ENV LC_ALL=C.UTF-8
 
-RUN apk add --no-cache ca-certificates
+# Alpine includes ca-certificates-bundle. Fail the build if the base changes.
+RUN --network=none test -s /etc/ssl/certs/ca-certificates.crt
 COPY --from=binary /deadfinder /usr/local/bin/deadfinder
 CMD ["deadfinder"]
