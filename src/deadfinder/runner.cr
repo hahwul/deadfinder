@@ -315,17 +315,12 @@ module Deadfinder
       # Relative links resolve against `<base href>` when the document declares
       # one, and otherwise against the URL the page was *finally* served from
       # (which differs from `target` whenever the request was redirected).
-      final_url = final_uri.to_s
-      base_url = base_href.try { |href| Deadfinder.generate_url(href, final_uri) } || final_url
-
-      # Resolve all URLs and dedupe: distinct link nodes can resolve to the same
-      # absolute URL, and each unique URL should be checked/recorded once per
-      # target.
+      base_url = base_href.try { |href| Deadfinder.generate_url(href, final_uri) }
       # An invalid base must not prevent absolute links from being checked.
-      base = if base_url == final_url
-               final_uri
-             else
+      base = if base_url
                URI.parse(base_url) rescue base_url
+             else
+               final_uri
              end
       fragments = [] of String if options.check_anchors
 
@@ -335,8 +330,9 @@ module Deadfinder
       own_document : String? = nil
       own_request : String? = nil
       if fragments
+        final_url = final_uri.to_s
         final_document = document_url(final_url)
-        doc_url = base_url == final_url ? final_document : document_url(base_url)
+        doc_url = base_url ? document_url(base_url) : final_document
         verifiable = response.status.success? && !options.dead_status?(response.status_code)
         if verifiable
           own_document = final_document
