@@ -135,6 +135,13 @@ module Deadfinder
 
     def initialize(@total = 0, @dead = 0, @status_counts = {} of String => Int32)
     end
+
+    # Each fragment counts separately even though the HTTP response is shared.
+    def record(status : String, count : Int32, *, dead : Bool) : Nil
+      @total += count
+      @dead += count if dead
+      @status_counts[status] = (@status_counts[status]? || 0) + count
+    end
   end
 
   struct CoverageTarget

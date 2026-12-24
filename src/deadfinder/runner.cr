@@ -232,8 +232,16 @@ module Deadfinder
       # Same-page fragments count like any other checked link, under the status
       # the page itself answered with, so coverage stays `total ==
       # sum(status_counts)` with them in it.
-      own_anchors.each do |(url, _)|
-        record_status(target, url, response.status_code, options, output, coverage_data, mutex)
+      unless own_anchors.empty?
+        if options.verbose && !Deadfinder::Logger.silent?
+          own_anchors.each { |url, _| Deadfinder::Logger.verbose_ok "[#{response.status_code}] #{url}" }
+        end
+        if options.coverage
+          mutex.synchronize do
+            entry = (coverage_data[target] ||= TargetCoverage.new)
+            entry.record(response.status_code.to_s, own_anchors.size, dead: false)
+          end
+        end
       end
       if own_ids
         report_missing_anchors(own_ids, own_anchors, target, options, output, coverage_data, mutex)
@@ -370,11 +378,23 @@ module Deadfinder
       status_code = resolve_status(request, status_cache, mutex, options)
       # One request, but every link that pointed at it is recorded, so
       # fragment variants are neither lost nor re-fetched.
-      linked_urls.each do |url|
-        if status_code == ERROR_STATUS
-          record_dead(target, url, "error", options, output, coverage_data, mutex)
-        else
-          record_status(target, url, status_code, options, output, coverage_data, mutex)
+      return if linked_urls.empty?
+      failed = status_code == ERROR_STATUS
+      dead = failed || options.dead_status?(status_code)
+      unless failed || Deadfinder::Logger.silent?
+        if dead
+          linked_urls.each { |url| Deadfinder::Logger.found "[#{status_code}] #{url}" }
+        elsif options.verbose
+          linked_urls.each { |url| Deadfinder::Logger.verbose_ok "[#{status_code}] #{url}" }
+        end
+      end
+      return unless dead || options.coverage
+
+      mutex.synchronize do
+        (output[target] ||= [] of String).concat(linked_urls) if dead
+        if options.coverage
+          entry = (coverage_data[target] ||= TargetCoverage.new)
+          entry.record(failed ? "error" : status_code.to_s, linked_urls.size, dead: dead)
         end
       end
     rescue ex
@@ -586,49 +606,6 @@ module Deadfinder
       page_url
     end
 
-    private def record_status(target : String, url : String, status_code : Int32,
-                              options : Options,
-                              output : Hash(String, Array(String)),
-                              coverage_data : Hash(String, TargetCoverage),
-                              mutex : Mutex) : Nil
-      if options.dead_status?(status_code)
-        Deadfinder::Logger.found "[#{status_code}] #{url}" unless Deadfinder::Logger.silent?
-        return record_dead(target, url, status_code.to_s, options, output, coverage_data, mutex)
-      end
-
-      Deadfinder::Logger.verbose_ok "[#{status_code}] #{url}" if options.verbose
-      # Skip the mutex entirely on the common "alive + no coverage" path
-      # so we don't serialize every live link on the cache-set mutex.
-      return unless options.coverage
-      mutex.synchronize do
-        entry = (coverage_data[target] ||= TargetCoverage.new)
-        entry.total += 1
-        key = status_code.to_s
-        entry.status_counts[key] = (entry.status_counts[key]? || 0) + 1
-      end
-    end
-
-    # Adds a dead `url` to the report and, with coverage on, counts it as dead
-    # under `status_key` in the status histogram. A nil key leaves the
-    # histogram alone (see `verify_anchors`).
-    private def record_dead(target : String, url : String, status_key : String?,
-                            options : Options,
-                            output : Hash(String, Array(String)),
-                            coverage_data : Hash(String, TargetCoverage),
-                            mutex : Mutex) : Nil
-      mutex.synchronize do
-        (output[target] ||= [] of String) << url
-        next unless options.coverage
-        entry = (coverage_data[target] ||= TargetCoverage.new)
-        entry.dead += 1
-        # Missing anchors already contributed their successful HTTP status.
-        if status_key
-          entry.total += 1
-          entry.status_counts[status_key] = (entry.status_counts[status_key]? || 0) + 1
-        end
-      end
-    end
-
     private def filter_links(links : Hash(String, Array(String)), pattern : String, *, ignore : Bool) : Nil
       return if pattern.empty?
       name = ignore ? "Ignore" : "Match"
@@ -778,9 +755,10 @@ module Deadfinder
         Deadfinder::Logger.found "[anchor-missing] #{url}" unless Deadfinder::Logger.silent?
         # `status_counts` is left alone on purpose: it is a histogram of HTTP
         # statuses and this URL really did answer 2xx — only `dead` changes.
-        # No dedupe guard is needed: only alive 2xx URLs get here, which
-        # `record_status` never recorded as dead.
-        record_dead(target, url, nil, options, output, coverage_data, mutex)
+        mutex.synchronize do
+          (output[target] ||= [] of String) << url
+          coverage_data[target].dead += 1 if options.coverage
+        end
       end
     end
 

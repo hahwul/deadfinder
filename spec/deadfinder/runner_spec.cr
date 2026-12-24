@@ -920,7 +920,10 @@ describe Deadfinder::Runner do
         "http://frag.test/guide#install",
         "http://frag.test/guide#usage",
       ]
-      args[:coverage_data]["http://frag.test/index.html"].total.should eq 2
+      coverage = args[:coverage_data]["http://frag.test/index.html"]
+      coverage.total.should eq 2
+      coverage.dead.should eq 2
+      coverage.status_counts.should eq({"404" => 2})
     end
   end
 
