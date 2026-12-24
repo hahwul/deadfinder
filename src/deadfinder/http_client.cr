@@ -162,13 +162,16 @@ module Deadfinder
       end
 
       def close_all : Nil
-        clients = [] of HTTP::Client
-        @mutex.synchronize do
-          @idle.each_value { |entries| entries.each { |entry| clients << entry.client } }
-          @idle.clear
+        idle = @mutex.synchronize do
+          return if @total.zero?
+          previous = @idle
+          @idle = {} of String => Array(Entry)
           @total = 0
+          previous
         end
-        clients.each { |client| close_quietly(client) }
+        idle.each_value do |entries|
+          entries.each { |entry| close_quietly(entry.client) }
+        end
       end
 
       def idle_count(key : String) : Int32
