@@ -556,21 +556,23 @@ module Deadfinder
     # A target that is itself dead is folded in as one tested-and-dead unit
     # under its own key. Without this a scan whose every target 404s reported
     # "0 tested" coverage even though every single thing it looked at failed.
-    merged = Hash(String, TargetCoverage).new(initial_capacity: @@coverage_data.size)
-    @@coverage_data.each do |target, data|
-      merged[target] = TargetCoverage.new(data.total, data.dead, data.status_counts.dup)
-    end
-    @@dead_targets.each do |target, status|
-      entry = (merged[target] ||= TargetCoverage.new)
-      entry.total += 1
-      entry.dead += 1
-      entry.status_counts[status] = (entry.status_counts[status]? || 0) + 1
+    # Preserve input order without allocating an intermediate copy of
+    # every TargetCoverage. Entries in the shallow copy stay read-only.
+    merged = @@coverage_data
+    unless @@dead_targets.empty?
+      merged = merged.dup
+      @@dead_targets.each_key { |target| merged[target] ||= TargetCoverage.new }
     end
 
     in_target_order(merged).each do |target, data|
       total = data.total
       dead = data.dead
-      status_counts = data.status_counts
+      status_counts = data.status_counts.dup
+      if status = @@dead_targets[target]?
+        total += 1
+        dead += 1
+        status_counts[status] = (status_counts[status]? || 0) + 1
+      end
       coverage_percentage = total > 0 ? ((dead.to_f / total) * 100).round(2) : 0.0
 
       # Scrubbed for the same reason as the report keys in `gen_output`.
