@@ -66,7 +66,12 @@ module Deadfinder
   end
 
   def self.generate_url(text : String, base_url : String | URI) : String?
-    node = clean_link(text)
+    resolve_link(clean_link(text), base_url)
+  end
+
+  # Resolves a normalized link. Callers handling fragment-only references
+  # themselves can share the result of clean_link with this method.
+  def self.resolve_link(node : String, base_url : String | URI) : String?
     return nil if node.empty?
     return node if node.starts_with?("http://") || node.starts_with?("https://")
     return nil if ignore_scheme?(node)

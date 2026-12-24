@@ -297,8 +297,12 @@ module Deadfinder
                URI.parse(base_url) rescue base_url
              end
       resolved_urls = Set(String).new
-      all_links.each do |node|
-        if url = Deadfinder.generate_url(node, base)
+      fragments = [] of String if options.check_anchors
+      all_links.each do |raw|
+        node = Deadfinder.clean_link(raw)
+        if node.starts_with?('#')
+          fragments.try &.push(node)
+        elsif url = Deadfinder.resolve_link(node, base)
           resolved_urls << url
         end
       end
@@ -308,17 +312,15 @@ module Deadfinder
       # against the response we already fetched.
       own_document : String? = nil
       own_request : String? = nil
-      if options.check_anchors
-        doc_url = document_url(base_url)
+      if fragments
         final_document = document_url(final_url)
+        doc_url = base_url == final_url ? final_document : document_url(base_url)
         verifiable = response.status.success? && !options.dead_status?(response.status_code)
         if verifiable
           own_document = final_document
           own_request = request_url(final_url)
         end
-        all_links.each do |node|
-          node = Deadfinder.clean_link(node)
-          next unless node.starts_with?('#')
+        fragments.each do |node|
           url = doc_url + node
           next if doc_url == final_document && !(verifiable && checkable_fragment(url))
           resolved_urls << url
