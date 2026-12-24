@@ -198,7 +198,8 @@ module Deadfinder
       filter_links(links, options.match, ignore: false)
       filter_links(links, options.ignore, ignore: true)
 
-      all_links = links.values.flatten.uniq
+      all_links = Set(String).new
+      links.each_value { |urls| all_links.concat(urls) }
       total_links_count = all_links.size
       link_info = links.compact_map { |type, urls|
         "#{type}:#{urls.size}" if urls.size > 0
@@ -226,7 +227,12 @@ module Deadfinder
              else
                URI.parse(base_url) rescue base_url
              end
-      resolved_urls = all_links.compact_map { |node| Deadfinder.generate_url(node, base) }.uniq
+      resolved_urls = Set(String).new
+      all_links.each do |node|
+        if url = Deadfinder.generate_url(node, base)
+          resolved_urls << url
+        end
+      end
 
       # Fragment-only references resolve against the document base too, which
       # can be a different page. Keep local fragments that can be verified
@@ -234,7 +240,6 @@ module Deadfinder
       own_document : String? = nil
       own_request : String? = nil
       if options.check_anchors
-        seen = resolved_urls.to_set
         doc_url = document_url(base_url)
         final_document = document_url(final_url)
         verifiable = response.status.success? && !options.dead_status?(response.status_code)
@@ -247,7 +252,7 @@ module Deadfinder
           next unless node.starts_with?('#')
           url = doc_url + node
           next if doc_url == final_document && !(verifiable && checkable_fragment(url))
-          resolved_urls << url if seen.add?(url)
+          resolved_urls << url
         end
       end
 
