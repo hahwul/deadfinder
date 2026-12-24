@@ -125,44 +125,40 @@ module Deadfinder
       # Returns a client the caller now owns exclusively, or nil when the pool
       # has nothing fresh for this origin.
       def checkout(key : String) : HTTP::Client?
-        expired = [] of HTTP::Client
-        client = nil
-        @mutex.synchronize do
-          if entries = @idle[key]?
-            now = HttpClient.monotonic_now
-            while entry = entries.pop?
-              @total -= 1
-              if now - entry.idle_since <= MAX_IDLE_AGE
-                client = entry.client
-                break
-              end
-              expired << entry.client
-            end
+        expired = @mutex.synchronize do
+          entries = @idle[key]?
+          return nil unless entries
+
+          # Each bucket is ordered by check-in time. If its newest entry
+          # expired, the entire bucket can be closed outside the lock.
+          if HttpClient.monotonic_now - entries.last.idle_since > MAX_IDLE_AGE
+            @idle.delete(key)
+            @total -= entries.size
+            entries
+          else
+            entry = entries.pop
+            @total -= 1
             @idle.delete(key) if entries.empty?
+            return entry.client
           end
         end
-        # Closed outside the lock: a socket close must not serialize every other
-        # fiber looking for a connection.
-        expired.each { |stale| close_quietly(stale) }
-        client
+        expired.each { |entry| close_quietly(entry.client) }
+        nil
       end
 
       def checkin(key : String, client : HTTP::Client) : Nil
-        evicted = [] of HTTP::Client
-        @mutex.synchronize do
+        evicted = @mutex.synchronize do
           entries = (@idle[key] ||= [] of Entry)
           if entries.size >= MAX_IDLE_PER_ORIGIN
-            evicted << client
-            @idle.delete(key) if entries.empty?
+            client
           else
             entries << Entry.new(client, HttpClient.monotonic_now)
             @total += 1
-            while @total > MAX_IDLE_TOTAL && (oldest = take_oldest)
-              evicted << oldest
-            end
+            # A single check-in can exceed the global cap by at most one.
+            take_oldest if @total > MAX_IDLE_TOTAL
           end
         end
-        evicted.each { |stale| close_quietly(stale) }
+        close_quietly(evicted) if evicted
       end
 
       def close_all : Nil
