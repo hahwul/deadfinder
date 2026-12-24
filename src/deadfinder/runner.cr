@@ -684,10 +684,11 @@ module Deadfinder
         while pos < size && !bytes[pos].chr.ascii_whitespace?
           pos += 1
         end
-        url = value.byte_slice(start, pos - start)
-
-        if url.ends_with?(',')
-          url = url.rstrip(',')
+        finish = pos
+        if bytes[finish - 1] == ','.ord
+          while finish > start && bytes[finish - 1] == ','.ord
+            finish -= 1
+          end
         else
           # Skip this candidate's descriptor. Parentheses are tracked because
           # the grammar allows a parenthesised descriptor whose contents may
@@ -702,7 +703,7 @@ module Deadfinder
           end
         end
 
-        urls << url unless url.empty?
+        urls << value.byte_slice(start, finish - start) if finish > start
       end
     end
 
