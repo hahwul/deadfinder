@@ -922,7 +922,7 @@ module Deadfinder
                                  coverage_info : CoverageResult?) : Nil
     io.puts "[dead_links]" if coverage_info
     each_report_group(output_data) do |target, urls|
-      io << toml_key(target) << " = ["
+      write_toml_key(io, target) << " = ["
       urls.each_with_index do |url, i|
         io << ", " unless i.zero?
         io << '"' << toml_escape(url) << '"'
@@ -935,7 +935,7 @@ module Deadfinder
       io.puts if coverage_info || !output_data.empty?
       io.puts "[dead_targets]"
       dead_targets.each do |target, status|
-        io << toml_key(target) << " = \"" << toml_escape(status) << "\"\n"
+        write_toml_key(io, target) << " = \"" << toml_escape(status) << "\"\n"
       end
     end
 
@@ -947,15 +947,16 @@ module Deadfinder
     io.puts
     io.puts "[coverage.targets]"
     coverage_info.targets.each do |target, data|
-      key = toml_key(target)
-      io << "[coverage.targets." << key << "]\n"
+      io << "[coverage.targets."
+      write_toml_key(io, target) << "]\n"
       io << "total_tested = " << data.total_tested << '\n'
       io << "dead_links = " << data.dead_links << '\n'
       io << "dead_link_percentage = " << data.dead_link_percentage << '\n'
       io << "coverage_percentage = " << data.coverage_percentage << '\n'
-      io << "[coverage.targets." << key << ".status_counts]\n"
+      io << "[coverage.targets."
+      write_toml_key(io, target) << ".status_counts]\n"
       data.status_counts.each do |code, count|
-        io << toml_key(code) << " = " << count << '\n'
+        write_toml_key(io, code) << " = " << count << '\n'
       end
     end
     summary = coverage_info.summary
@@ -967,7 +968,7 @@ module Deadfinder
     io << "overall_coverage_percentage = " << summary.overall_coverage_percentage << '\n'
     io.puts "[coverage.summary.overall_status_counts]"
     summary.overall_status_counts.each do |code, count|
-      io << toml_key(code) << " = " << count << '\n'
+      write_toml_key(io, code) << " = " << count << '\n'
     end
   end
 
@@ -1053,12 +1054,12 @@ module Deadfinder
     end
   end
 
-  private def self.toml_key(key : String) : String
+  private def self.write_toml_key(io : IO, key : String) : IO
     # TOML keys with special chars need quoting
     if !key.empty? && key.each_byte.all? { |byte| byte.chr.ascii_alphanumeric? || byte == '_'.ord || byte == '-'.ord }
-      key
+      io << key
     else
-      "\"#{toml_escape(key)}\""
+      io << '"' << toml_escape(key) << '"'
     end
   end
 
