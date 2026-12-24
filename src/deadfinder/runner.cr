@@ -327,16 +327,7 @@ module Deadfinder
              else
                URI.parse(base_url) rescue base_url
              end
-      resolved_urls = Set(String).new
       fragments = [] of String if options.check_anchors
-      all_links.each do |raw|
-        node = Deadfinder.clean_link(raw)
-        if node.starts_with?('#')
-          fragments.try &.push(node)
-        elsif url = Deadfinder.resolve_link(node, base)
-          resolved_urls << url
-        end
-      end
 
       # Fragment-only references resolve against the document base too, which
       # can be a different page. Keep local fragments that can be verified
@@ -360,12 +351,26 @@ module Deadfinder
       # targets are handled by the in-flight registry in `resolve_status`.
       grouped = {} of String => Array(String)
       own_anchors = [] of Tuple(String, String)
-      resolved_urls.each do |url|
+      variants = Set(String).new
+      all_links.each do |raw|
+        node = Deadfinder.clean_link(raw)
+        if node.starts_with?('#')
+          fragments.try &.push(node)
+          next
+        end
+        next unless url = Deadfinder.resolve_link(node, base)
         request = request_url(url)
-        if (request == own_document || request == own_request) && (fragment = checkable_fragment(url))
-          own_anchors << {url, fragment}
-        else
-          (grouped[request] ||= [] of String) << url
+        if request == url
+          # The group key deduplicates ordinary links. A bare URL that
+          # follows a fragment belongs later in the same group, once.
+          urls = grouped[request] ||= [url]
+          urls << url if urls.first != url && variants.add?(url)
+        elsif variants.add?(url)
+          if (request == own_document || request == own_request) && (fragment = checkable_fragment(url))
+            own_anchors << {url, fragment}
+          else
+            (grouped[request] ||= [] of String) << url
+          end
         end
       end
 
@@ -375,7 +380,7 @@ module Deadfinder
       if fragments && doc_url
         fragments.each do |node|
           url = doc_url + node
-          next unless resolved_urls.add?(url)
+          next unless variants.add?(url)
           if doc_url == final_document
             if own_document && (fragment = checkable_fragment(node))
               own_anchors << {url, fragment}
