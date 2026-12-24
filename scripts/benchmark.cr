@@ -1,0 +1,60 @@
+# Run with crystal run scripts/benchmark.cr --release. Uses only synthetic data
+# and WebMock. GC allocation totals exclude native allocations (e.g. Lexbor).
+require "webmock"
+require "../src/deadfinder"
+
+def measure(name : String, &)
+  yield # warm up
+  times = [] of Float64
+  allocations = [] of UInt64
+  7.times do
+    GC.collect
+    before = GC.stats.total_bytes
+    times << Time.measure { yield }.total_milliseconds
+    allocations << GC.stats.total_bytes - before
+  end
+  puts "#{name}  #{times.sort[3].round(2)} ms  #{allocations.sort[3]} bytes (medians)"
+end
+
+options = Deadfinder::Options.new
+options.silent = true
+options.coverage = true
+options.retries = 0
+options.match = "^/(page|img)"
+target = "https://example.test"
+input = String.build do |io|
+  50000.times { |i| io.puts "#{target}/page/#{i % 5000}" }
+end
+measure("Duplicate input") do
+  raise "input count" unless Deadfinder.read_targets(IO::Memory.new(input), 0).size == 5000
+end
+
+html = String.build do |io|
+  5000.times do |i|
+    io << %(<a href="/page/#{i}">x</a><img srcset="/img/#{i} 1x, /img/shared 2x">)
+    Deadfinder.status_cache["#{target}/page/#{i}"] = 200
+    Deadfinder.status_cache["#{target}/img/#{i}"] = 404
+  end
+end
+Deadfinder.status_cache["#{target}/img/shared"] = 200
+WebMock.stub(:get, target).to_return(body: html)
+measure("Cached page") do
+  Deadfinder.output.clear
+  Deadfinder.coverage_data.clear
+  Deadfinder.run_with_target(target, options)
+  raise "missing links" unless Deadfinder.output[target].size == 5000 && Deadfinder.coverage_data[target].total == 10001
+end
+
+Deadfinder.reset_state
+10000.times do |i|
+  key = "#{target}/page/#{i}"
+  Deadfinder.output[key] = ["#{key}/one", "#{key}/two", "#{key}/one"]
+  Deadfinder.coverage_data[key] = Deadfinder::TargetCoverage.new(4, 2, {"200" => 2, "404" => 2})
+end
+measure("Coverage") { raise "coverage" unless Deadfinder.calculate_coverage.summary.total_tested == 40000 }
+measure("No report") { Deadfinder.gen_output(options) }
+options.output = File::NULL
+%w(json csv toml).each do |format|
+  options.output_format = format
+  measure(format) { Deadfinder.gen_output(options) }
+end
