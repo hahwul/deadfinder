@@ -60,7 +60,9 @@ module Deadfinder
     # established) still earns a GET: those can be HEAD-specific.
     UNREACHABLE_ERRORS = {Socket::ConnectError, Socket::Addrinfo::Error}
 
-    @@proxy_cache = {} of String => URI
+    # A scan uses one proxy. Embedded callers may rotate that setting
+    # across runs, so avoid retaining each previous URL and its userinfo.
+    @@proxy_cache : Tuple(String, URI)?
     @@proxy_cache_mutex = Mutex.new
 
     # Monotonic clock reads for the pool and the throttle. Wall-clock time is
@@ -293,6 +295,7 @@ module Deadfinder
     def self.close_idle_connections : Nil
       @@pool.close_all
       @@throttle.reset
+      @@proxy_cache_mutex.synchronize { @@proxy_cache = nil }
     end
 
     # Origin identity used for both throttling and pooling: two URLs share a
@@ -706,24 +709,26 @@ module Deadfinder
 
     private def self.resolve_proxy(proxy_str : String) : URI
       @@proxy_cache_mutex.synchronize do
-        @@proxy_cache[proxy_str] ||= begin
-          # Bare proxy hostnames and host:port keep the HTTP defaults.
-          normalized = proxy_str.includes?("://") ? proxy_str : "http://#{proxy_str}"
-          uri = begin
-            URI.parse(normalized)
-          rescue URI::Error | ArgumentError
-            # A proxy URL can contain credentials, so leave it out of errors.
-            raise ArgumentError.new("Invalid proxy URL")
-          end
-          unless uri.scheme.in?("http", "https")
-            raise ArgumentError.new("Unsupported proxy scheme (only http and https proxies are supported)")
-          end
-          raise ArgumentError.new("Invalid proxy URL: missing host") unless uri.hostname.presence
-          if (port = uri.port) && !port.in?(1..65535)
-            raise ArgumentError.new("Invalid proxy URL: port must be between 1 and 65535")
-          end
-          uri
+        if cached = @@proxy_cache
+          return cached.last if cached.first == proxy_str
         end
+        # Bare proxy hostnames and host:port keep the HTTP defaults.
+        normalized = proxy_str.includes?("://") ? proxy_str : "http://#{proxy_str}"
+        uri = begin
+          URI.parse(normalized)
+        rescue URI::Error | ArgumentError
+          # A proxy URL can contain credentials, so leave it out of errors.
+          raise ArgumentError.new("Invalid proxy URL")
+        end
+        unless uri.scheme.in?("http", "https")
+          raise ArgumentError.new("Unsupported proxy scheme (only http and https proxies are supported)")
+        end
+        raise ArgumentError.new("Invalid proxy URL: missing host") unless uri.hostname.presence
+        if (port = uri.port) && !port.in?(1..65535)
+          raise ArgumentError.new("Invalid proxy URL: port must be between 1 and 65535")
+        end
+        @@proxy_cache = {proxy_str, uri}
+        uri
       end
     end
 
