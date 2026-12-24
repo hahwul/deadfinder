@@ -127,7 +127,7 @@ module Deadfinder
     @@permits = RequestPermits.new(1)
 
     # Requests currently being made, keyed by URL. See `resolve_status`.
-    @@inflight = {} of String => Channel(Nil)
+    @@inflight = {} of String => Channel(Nil)?
     @@shared_mutex = Mutex.new
 
     # Fragment names per document, read at most once per run however many
@@ -154,9 +154,19 @@ module Deadfinder
     # relevant to back-to-back runs in one process (tests, embedded usage).
     def self.reset_shared_state : Nil
       @@shared_mutex.synchronize do
-        @@inflight.each_value(&.close)
+        @@inflight.each_value { |waiters| waiters.try &.close }
         @@inflight.clear
         @@anchor_ids.clear
+      end
+    end
+
+    # Called under @@shared_mutex after checking the corresponding cache.
+    # An absent key is unclaimed, nil marks an owner with no waiters.
+    private def claim_request(key : String) : Channel(Nil)?
+      if @@inflight.has_key?(key)
+        @@inflight[key] ||= Channel(Nil).new
+      else
+        @@inflight[key] = nil
       end
     end
 
@@ -393,8 +403,7 @@ module Deadfinder
           if cached = mutex.synchronize { status_cache[url]? }
             return cached
           end
-          pending = @@inflight[url]?
-          @@inflight[url] = Channel(Nil).new if pending.nil?
+          pending = claim_request(url)
         end
 
         if pending
@@ -776,8 +785,7 @@ module Deadfinder
 
         @@shared_mutex.synchronize do
           return @@anchor_ids[url] if @@anchor_ids.has_key?(url)
-          pending = @@inflight[key]?
-          @@inflight[key] = Channel(Nil).new if pending.nil?
+          pending = claim_request(key)
         end
 
         if pending
