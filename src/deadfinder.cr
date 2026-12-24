@@ -171,7 +171,6 @@ module Deadfinder
   #     drains a huge list (or a live stream) first — and, because only real
   #     targets are counted, blank/comment lines can't eat into the limit
   def self.read_targets(io : IO, limit : Int32) : Array(String)
-    targets = [] of String
     seen = Set(String).new
     invalid = 0
     first_line = true
@@ -198,15 +197,14 @@ module Deadfinder
         next
       end
 
-      targets << line
-      break if limit > 0 && targets.size >= limit
+      break if limit > 0 && seen.size >= limit
     end
 
     if invalid > MAX_INVALID_TARGET_REPORTS
       Deadfinder::Logger.error "Skipped #{invalid} invalid targets in total"
     end
 
-    targets
+    seen.to_a
   end
 
   def self.run_url(url : String, options : Options)
