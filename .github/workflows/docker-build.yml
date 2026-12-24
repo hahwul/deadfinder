@@ -40,3 +40,6 @@ jobs:
           platforms: linux/${{ matrix.arch }}
           cache-from: type=gha,scope=ghcr-linux-${{ matrix.arch }}
           cache-to: type=gha,mode=max,ignore-error=true,scope=ghcr-linux-${{ matrix.arch }}
+
+      - name: Smoke test the native image
+        run: packaging/docker/smoke.sh deadfinder:ci ${{ matrix.arch }}
