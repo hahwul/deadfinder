@@ -1,6 +1,7 @@
 FROM crystallang/crystal:1.22.0-alpine AS builder
 
-RUN apk add --no-cache cmake make g++ git
+# The Crystal Alpine image includes GCC, Make and Git. Lexbor builds in C mode.
+RUN apk add --no-cache cmake
 
 WORKDIR /build
 COPY shard.yml shard.lock ./
