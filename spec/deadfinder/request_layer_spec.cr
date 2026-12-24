@@ -496,6 +496,17 @@ describe "request layer" do
   end
 
   describe "retrying transient failures" do
+    it "reports a malformed link without entering network backoff" do
+      target = "http://bad-port.test/"
+      url = "https://bad-port.test:bad/link"
+      options = default_test_options
+      options.retries = 3
+      args = make_runner_args
+      elapsed = Time.measure { Deadfinder::Runner.new.check_request(*job_for(url), target, options, **args) }
+      args[:status_cache][url].should eq Deadfinder::Runner::ERROR_STATUS
+      elapsed.should be < 1.second
+    end
+
     it "accepts the largest retry count for a successful request" do
       target = "http://retry-max.test/"
       WebMock.stub(:get, target).to_return(body: "<html></html>")

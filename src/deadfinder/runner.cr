@@ -528,8 +528,16 @@ module Deadfinder
       # timeout per attempt instead of two.
       force_get = false
 
+      # Retrying cannot fix a malformed URI. HTTP::Request duplicates its
+      # input headers, so reuse this template on every transport attempt.
+      uri, headers = begin
+        {URI.parse(url), HttpClient.build_headers(options.worker_headers, options.user_agent)}
+      rescue ex
+        Deadfinder::Logger.verbose "[#{ex}] #{url}" if options.verbose
+        return ERROR_STATUS
+      end
       response, _ = with_retries(url, options) do
-        check_url(url, options, force_get)
+        {HttpClient.check(uri, options, headers, force_get, discard_body: true), uri}
       rescue ex
         force_get = true
         raise ex
@@ -601,17 +609,6 @@ module Deadfinder
 
       cap = options.timeout.seconds
       wait > cap ? cap : wait
-    end
-
-    # Checks a single link. Redirects are deliberately *not* followed here: the
-    # 30x status is itself the reported result (`--include30x`). The request
-    # method comes from `--method`; see `HttpClient::METHOD_AUTO` for why the
-    # default confirms an unhappy HEAD with a GET before reporting anything.
-    private def check_url(url : String, options : Options,
-                          force_get : Bool = false) : {HTTP::Client::Response, URI}
-      uri = URI.parse(url)
-      headers = HttpClient.build_headers(options.worker_headers, options.user_agent)
-      {HttpClient.check(uri, options, headers, force_get, discard_body: true), uri}
     end
 
     # A fragment is a client-side anchor and never reaches the server, so it is
