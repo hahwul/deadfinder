@@ -68,6 +68,13 @@ jobs:
           provenance: false
           sbom: false
 
+      - name: Smoke test the published digest
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
+        run: |
+          docker pull "$IMAGE"
+          packaging/docker/smoke.sh "$IMAGE" ${{ matrix.arch }}
+
       - name: Export digest
         run: |
           mkdir -p /tmp/digests
