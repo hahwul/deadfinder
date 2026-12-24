@@ -26,6 +26,31 @@ describe "reporting" do
     File.delete?(path) if path
   end
 
+  it "renders the same chart with standalone, SARIF and full coverage output" do
+    target = "https://example.test"
+    counts = {"200" => 5, "404" => 1}
+    Deadfinder.coverage_data[target] = Deadfinder::TargetCoverage.new(6, 1, counts)
+    Deadfinder.dead_targets[target] = "404"
+    options = default_test_options
+    options.coverage = true
+    path = File.tempname("deadfinder-chart", ".png")
+    options.visualize = path
+    Deadfinder.report_sink = IO::Memory.new
+    charts = ["json", "sarif", ""].map do |format|
+      options.output = format.empty? ? "" : "-"
+      options.output_format = format
+      Deadfinder.gen_output(options)
+      bytes = File.read(path)
+      File.delete(path)
+      bytes
+    end
+    charts.uniq.size.should eq 1
+    counts.should eq({"200" => 5, "404" => 1})
+  ensure
+    File.delete?(path) if path
+    Deadfinder.reset_report_sink
+  end
+
   describe "--fail-on-dead" do
     it "is off by default so a scan still exits 0" do
       Deadfinder::Options.new.fail_on_dead.should be_false

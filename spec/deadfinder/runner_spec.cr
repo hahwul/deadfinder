@@ -897,6 +897,22 @@ describe Deadfinder::Runner do
   end
 
   describe "#run fragment handling" do
+    it "counts every fragment of a failed request under one error status" do
+      request = "https://offline.test/doc"
+      urls = Array.new(500) { |i| "#{request}#part-#{i}" }
+      args = make_runner_args
+      args[:status_cache][request] = Deadfinder::Runner::ERROR_STATUS
+      options = default_test_options
+      options.coverage = true
+      target = "https://example.test"
+      Deadfinder::Runner.new.check_request(request, urls, target, options, **args)
+      args[:output][target].should eq urls
+      coverage = args[:coverage_data][target]
+      coverage.total.should eq 500
+      coverage.dead.should eq 500
+      coverage.status_counts.should eq({"error" => 500})
+    end
+
     it "requests a URL once for links that differ only by fragment" do
       requests = 0
       html = %(<html><body>
@@ -1193,6 +1209,21 @@ describe Deadfinder::Runner do
       Deadfinder::Runner.new.run("http://anchor.test/", default_test_options, **args)
 
       (args[:output]["http://anchor.test/"]? || [] of String).should be_empty
+    end
+
+    it "deduplicates explicit and fragment-only aliases before counting missing IDs" do
+      target = "https://aliases.test/page"
+      html = %(<a href="#x">one</a><a href="/page#x">two</a><a href="#%79">three</a><div id="y"></div>)
+      page = WebMock.stub(:get, target).to_return(body: html)
+      args = make_runner_args
+      options = default_test_options
+      options.check_anchors = options.coverage = true
+      Deadfinder::Runner.new.run(target, options, **args)
+      page.calls.should eq 1
+      args[:output][target].should eq ["#{target}#x"]
+      coverage = args[:coverage_data][target]
+      coverage.status_counts.should eq({"200" => 2})
+      coverage.dead.should eq 1
     end
 
     it "splits UTF-8 paths, IDs and text directives without changing the request key" do
