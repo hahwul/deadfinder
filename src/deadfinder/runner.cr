@@ -433,11 +433,13 @@ module Deadfinder
       loop do
         pending = nil
 
-        @@shared_mutex.synchronize do
-          if cached = mutex.synchronize { status_cache[url]? }
+        # Hold the cache lock through the claim so an owner cannot publish
+        # and retire between the miss and registration. Hits take one lock.
+        mutex.synchronize do
+          if cached = status_cache[url]?
             return cached
           end
-          pending = claim_request(url)
+          pending = @@shared_mutex.synchronize { claim_request(url) }
         end
 
         if pending
