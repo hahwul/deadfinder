@@ -28,8 +28,8 @@ module Deadfinder
 
   # Runs `block` over `items` (an Array or Hash; never nil items) on at most
   # `limit` fibers and returns once every item has been handled. The block
-  # should rescue its own failures: a worker that raises stops taking items,
-  # though the `ensure` still lets the run finish instead of hanging.
+  # should handle expected failures. Unexpected callback errors are logged
+  # per job so that later items are not stranded.
   #
   # Workers log on the caller's behalf, so they inherit its log buffer (nil
   # unless several targets are being scanned at once) and their lines land
@@ -37,16 +37,25 @@ module Deadfinder
   def self.each_concurrently(items : Enumerable(T), limit : Int32, &block : T ->) : Nil forall T
     workers = Math.min(Math.max(limit, 1), items.size)
     return if workers < 1
+    if workers == 1
+      items.each { |item| run_job(item, block) }
+      return
+    end
 
-    jobs = Channel(T).new(workers)
+    # Pull from the collection directly. A separate producer could remain
+    # blocked on a full jobs channel after all the consumers had exited.
+    jobs = items.each
+    lock = Mutex.new
     done = Channel(Nil).new(workers)
     buffer = Deadfinder::Logger.current_buffer
 
     workers.times do
       spawn do
         Deadfinder::Logger.with_buffer(buffer) do
-          until (item = jobs.receive?).nil?
-            block.call(item)
+          loop do
+            item = lock.synchronize { jobs.next }
+            break if item.is_a?(Iterator::Stop)
+            run_job(item, block)
           end
         end
       ensure
@@ -54,14 +63,13 @@ module Deadfinder
       end
     end
 
-    # A feeder fiber rather than a channel big enough for every item: a
-    # sitemap can carry hundreds of thousands of URLs.
-    spawn do
-      items.each { |item| jobs.send(item) }
-      jobs.close
-    end
-
     workers.times { done.receive }
+  end
+
+  private def self.run_job(item : T, block : T ->) : Nil forall T
+    block.call(item)
+  rescue ex
+    Deadfinder::Logger.error "Worker failed: #{ex}"
   end
 
   class Runner
@@ -94,6 +102,10 @@ module Deadfinder
     }
 
     ALL_SELECTORS = LINK_SELECTORS.merge(SRCSET_SELECTORS)
+    private LINK_TAGS     = ALL_SELECTORS.values.map(&.first).uniq.join(", ")
+    private BY_TAG        = ALL_SELECTORS.group_by do |_, (tag, _)|
+      Lexbor::Utils::TagConverter.string_to_id(tag)
+    end
 
     # Fragments that address the top of the document rather than an element.
     # `#` (empty) and `#top` are valid by definition (HTML spec, "scroll to the
@@ -192,44 +204,71 @@ module Deadfinder
         Deadfinder.record_dead_target(target, response.status_code, options)
       end
 
+      grouped, own_anchors, own_ids = prepare_links(response, final_uri, options)
+
+      # At most one worker per request: with several targets in flight the
+      # fiber count is multiplied by the number of targets, and a page with
+      # three links has no use for fifty idle fibers. (Fewer workers than `-c`
+      # costs nothing: the global permit pool bounds concurrency.)
+      Deadfinder.each_concurrently(grouped, options.concurrency) do |(request, linked_urls)|
+        check_request(request, linked_urls, target, options, output, coverage_data, status_cache, mutex)
+      end
+
+      # Fragment targets are verified in a second, opt-in pass so the default
+      # path never pays for reading a response body. It reuses `grouped`, so a
+      # document that many fragments point at is still opened only once.
+      verify_anchors(target, grouped, options, output, coverage_data, status_cache, mutex) if options.check_anchors
+
+      # Same-page fragments count like any other checked link, under the status
+      # the page itself answered with, so coverage stays `total ==
+      # sum(status_counts)` with them in it.
+      own_anchors.each do |(url, _)|
+        record_status(target, url, response.status_code, options, output, coverage_data, mutex)
+      end
+      if own_ids
+        report_missing_anchors(own_ids, own_anchors, target, options, output, coverage_data, mutex)
+      end
+
+      # Log coverage summary
+      if options.coverage && !Deadfinder::Logger.silent?
+        mutex.synchronize do
+          if data = coverage_data[target]?
+            if data.total > 0
+              percentage = ((data.dead.to_f / data.total) * 100).round(2)
+              Deadfinder::Logger.sub_info "Coverage: #{data.dead}/#{data.total} URLs are dead links (#{percentage}%)"
+            end
+          end
+        end
+      end
+
+      Deadfinder::Logger.sub_complete "Task completed"
+    rescue ex
+      Deadfinder::Logger.error "[#{ex}] #{target}"
+    end
+
+    # Keep only copied URLs and any local IDs after parsing. No Lexbor nodes
+    # may escape this scope because the native document is released here.
+    private def prepare_links(response : HTTP::Client::Response, final_uri : URI, options : Options)
       page = Lexbor::Parser.new(response.body)
       links = extract_links(page)
 
-      if !options.match.empty?
-        begin
-          gave_up = [] of String
-          links.each do |type, urls|
-            links[type] = urls.select { |url| UrlPatternMatcher.match?(url, options.match) { |reason| gave_up << reason } }
-          end
-          Deadfinder::Logger.error "Match pattern left #{gave_up.size} URL(s) out of the scan: #{gave_up.first}" unless gave_up.empty?
-        rescue ex : ArgumentError
-          Deadfinder::Logger.error "Invalid match pattern: #{ex.message}"
-        end
-      end
+      filter_links(links, options.match, ignore: false)
+      filter_links(links, options.ignore, ignore: true)
 
-      if !options.ignore.empty?
-        begin
-          gave_up = [] of String
-          links.each do |type, urls|
-            links[type] = urls.reject { |url| UrlPatternMatcher.ignore?(url, options.ignore) { |reason| gave_up << reason } }
-          end
-          Deadfinder::Logger.error "Ignore pattern left #{gave_up.size} URL(s) out of the scan: #{gave_up.first}" unless gave_up.empty?
-        rescue ex : ArgumentError
-          Deadfinder::Logger.error "Invalid ignore pattern: #{ex.message}"
+      all_links = Set(String).new
+      links.each_value { |urls| all_links.concat(urls) }
+      unless Deadfinder::Logger.silent?
+        total_links_count = all_links.size
+        link_info = links.compact_map { |type, urls|
+          "#{type}:#{urls.size}" if urls.size > 0
+        }.join(" / ")
+        if link_info.empty?
+          # Say so explicitly: silence here used to be indistinguishable from a
+          # page that was fetched but never parsed.
+          Deadfinder::Logger.sub_info "Discovered 0 URLs on this page, nothing to check."
+        else
+          Deadfinder::Logger.sub_info "Discovered #{total_links_count} URLs, currently checking them. [#{link_info}]"
         end
-      end
-
-      all_links = links.values.flatten.uniq
-      total_links_count = all_links.size
-      link_info = links.compact_map { |type, urls|
-        "#{type}:#{urls.size}" if urls.size > 0
-      }.join(" / ")
-      if link_info.empty?
-        # Say so explicitly: silence here used to be indistinguishable from a
-        # page that was fetched but never parsed.
-        Deadfinder::Logger.sub_info "Discovered 0 URLs on this page, nothing to check."
-      else
-        Deadfinder::Logger.sub_info "Discovered #{total_links_count} URLs, currently checking them. [#{link_info}]"
       end
 
       # Relative links resolve against `<base href>` when the document declares
@@ -241,7 +280,18 @@ module Deadfinder
       # Resolve all URLs and dedupe: distinct link nodes can resolve to the same
       # absolute URL, and each unique URL should be checked/recorded once per
       # target.
-      resolved_urls = all_links.compact_map { |node| Deadfinder.generate_url(node, base_url) }.uniq
+      # An invalid base must not prevent absolute links from being checked.
+      base = if base_url == final_url
+               final_uri
+             else
+               URI.parse(base_url) rescue base_url
+             end
+      resolved_urls = Set(String).new
+      all_links.each do |node|
+        if url = Deadfinder.generate_url(node, base)
+          resolved_urls << url
+        end
+      end
 
       # Fragment-only references resolve against the document base too, which
       # can be a different page. Keep local fragments that can be verified
@@ -249,7 +299,6 @@ module Deadfinder
       own_document : String? = nil
       own_request : String? = nil
       if options.check_anchors
-        seen = resolved_urls.to_set
         doc_url = document_url(base_url)
         final_document = document_url(final_url)
         verifiable = response.status.success? && !options.dead_status?(response.status_code)
@@ -258,11 +307,11 @@ module Deadfinder
           own_request = request_url(final_url)
         end
         all_links.each do |node|
-          node = node.delete("\t\n\r").strip
+          node = Deadfinder.clean_link(node)
           next unless node.starts_with?('#')
           url = doc_url + node
           next if doc_url == final_document && !(verifiable && checkable_fragment(url))
-          resolved_urls << url if seen.add?(url)
+          resolved_urls << url
         end
       end
 
@@ -282,45 +331,10 @@ module Deadfinder
         end
       end
 
-      # At most one worker per request: with several targets in flight the
-      # fiber count is multiplied by the number of targets, and a page with
-      # three links has no use for fifty idle fibers. (Fewer workers than `-c`
-      # costs nothing: the global permit pool bounds concurrency.)
-      Deadfinder.each_concurrently(grouped, options.concurrency) do |(request, linked_urls)|
-        check_request(request, linked_urls, target, options, output, coverage_data, status_cache, mutex)
-      end
-
-      # Fragment targets are verified in a second, opt-in pass so the default
-      # path never pays for reading a response body. It reuses `grouped`, so a
-      # document that many fragments point at is still opened only once.
-      verify_anchors(target, grouped, options, output, coverage_data, status_cache, mutex) if options.check_anchors
-
-      # Same-page fragments count like any other checked link, under the status
-      # the page itself answered with, so coverage stays `total ==
-      # sum(status_counts)` with them in it.
-      own_anchors.each do |(url, _)|
-        record_total(target, options, coverage_data, mutex)
-        record_status(target, url, response.status_code, options, output, coverage_data, mutex)
-      end
-      unless own_anchors.empty?
-        report_missing_anchors(element_ids(page), own_anchors, target, options, output, coverage_data, mutex)
-      end
-
-      # Log coverage summary
-      if options.coverage
-        mutex.synchronize do
-          if data = coverage_data[target]?
-            if data.total > 0
-              percentage = ((data.dead.to_f / data.total) * 100).round(2)
-              Deadfinder::Logger.sub_info "Coverage: #{data.dead}/#{data.total} URLs are dead links (#{percentage}%)"
-            end
-          end
-        end
-      end
-
-      Deadfinder::Logger.sub_complete "Task completed"
-    rescue ex
-      Deadfinder::Logger.error "[#{ex}] #{target}"
+      own_ids = element_ids(page) unless own_anchors.empty?
+      {grouped, own_anchors, own_ids}
+    ensure
+      page.try &.free
     end
 
     def check_request(request : String, linked_urls : Array(String),
@@ -333,7 +347,6 @@ module Deadfinder
       # One request, but every link that pointed at it is recorded, so
       # fragment variants are neither lost nor re-fetched.
       linked_urls.each do |url|
-        record_total(target, options, coverage_data, mutex)
         if status_code == ERROR_STATUS
           record_dead(target, url, "error", options, output, coverage_data, mutex)
         else
@@ -516,7 +529,7 @@ module Deadfinder
                           force_get : Bool = false) : {HTTP::Client::Response, URI}
       uri = URI.parse(url)
       headers = HttpClient.build_headers(options.worker_headers, options.user_agent)
-      {HttpClient.check(uri, options, headers, force_get), uri}
+      {HttpClient.check(uri, options, headers, force_get, discard_body: true), uri}
     end
 
     # A fragment is a client-side anchor and never reaches the server, so it is
@@ -542,22 +555,12 @@ module Deadfinder
     # links on pages that declare a document base resolve the way a browser
     # would instead of against the page URL.
     private def document_base(page : Lexbor::Parser, page_url : String) : String
-      page.css("base").each do |element|
+      page.css("base") do |element|
         href = element.attribute_by("href")
         next unless href
         return Deadfinder.generate_url(href, page_url) || page_url
       end
       page_url
-    end
-
-    private def record_total(target : String, options : Options,
-                             coverage_data : Hash(String, TargetCoverage),
-                             mutex : Mutex) : Nil
-      return unless options.coverage
-      mutex.synchronize do
-        coverage_data[target] ||= TargetCoverage.new
-        coverage_data[target].total += 1
-      end
     end
 
     private def record_status(target : String, url : String, status_code : Int32,
@@ -566,7 +569,7 @@ module Deadfinder
                               coverage_data : Hash(String, TargetCoverage),
                               mutex : Mutex) : Nil
       if options.dead_status?(status_code)
-        Deadfinder::Logger.found "[#{status_code}] #{url}"
+        Deadfinder::Logger.found "[#{status_code}] #{url}" unless Deadfinder::Logger.silent?
         return record_dead(target, url, status_code.to_s, options, output, coverage_data, mutex)
       end
 
@@ -575,8 +578,10 @@ module Deadfinder
       # so we don't serialize every live link on the cache-set mutex.
       return unless options.coverage
       mutex.synchronize do
-        counts = (coverage_data[target] ||= TargetCoverage.new).status_counts
-        counts[status_code.to_s] = (counts[status_code.to_s]? || 0) + 1
+        entry = (coverage_data[target] ||= TargetCoverage.new)
+        entry.total += 1
+        key = status_code.to_s
+        entry.status_counts[key] = (entry.status_counts[key]? || 0) + 1
       end
     end
 
@@ -593,23 +598,43 @@ module Deadfinder
         next unless options.coverage
         entry = (coverage_data[target] ||= TargetCoverage.new)
         entry.dead += 1
-        entry.status_counts[status_key] = (entry.status_counts[status_key]? || 0) + 1 if status_key
+        # Missing anchors already contributed their successful HTTP status.
+        if status_key
+          entry.total += 1
+          entry.status_counts[status_key] = (entry.status_counts[status_key]? || 0) + 1
+        end
       end
     end
 
+    private def filter_links(links : Hash(String, Array(String)), pattern : String, *, ignore : Bool) : Nil
+      return if pattern.empty?
+      name = ignore ? "Ignore" : "Match"
+      failures = 0
+      first_reason = nil
+      UrlPatternMatcher.filter!(links, pattern, ignore: ignore) do |reason|
+        failures += 1
+        first_reason ||= reason
+      end
+      if failures > 0
+        Deadfinder::Logger.error "#{name} pattern left #{failures} URL(s) out of the scan: #{first_reason}"
+      end
+    rescue ex : ArgumentError
+      Deadfinder::Logger.error "Invalid #{ignore ? "ignore" : "match"} pattern: #{ex.message}"
+    end
+
     private def extract_links(page : Lexbor::Parser) : Hash(String, Array(String))
-      links = {} of String => Array(String)
-      ALL_SELECTORS.each do |type, (tag, attr)|
-        urls = [] of String
-        page.css(tag).each do |element|
+      # Keep the original type order even when tags occur in another order.
+      links = ALL_SELECTORS.transform_values { [] of String }
+      page.css(LINK_TAGS) do |element|
+        BY_TAG[element.tag_id].each do |type, (_, attr)|
           next unless val = element.attribute_by(attr)
+          urls = links[type]
           if attr == "srcset"
-            urls.concat(parse_srcset(val))
+            parse_srcset(val, urls)
           elsif !val.empty?
             urls << val
           end
         end
-        links[type] = urls
       end
       links
     end
@@ -621,27 +646,25 @@ module Deadfinder
     # A URL token runs to the next whitespace; if it ends with commas those are
     # the separator (`a.png, b.png`) and the candidate has no descriptor,
     # otherwise the descriptor runs to the next comma outside parentheses.
-    private def parse_srcset(value : String) : Array(String)
-      urls = [] of String
-      # Scan over chars, not the String: `String#[](Int)` is O(n) for anything
-      # that is not pure ASCII, which would make this quadratic on a srcset
-      # holding a non-ASCII path.
-      chars = value.chars
+    private def parse_srcset(value : String, urls : Array(String)) : Nil
+      # All delimiters are ASCII. Their byte offsets are UTF-8 boundaries,
+      # so even non-ASCII URLs can be copied directly from the attribute.
+      bytes = value.to_slice
       pos = 0
-      size = chars.size
+      size = bytes.size
 
       while pos < size
         # Separators between candidates: whitespace and commas alike.
-        while pos < size && (chars[pos].ascii_whitespace? || chars[pos] == ',')
+        while pos < size && (bytes[pos].chr.ascii_whitespace? || bytes[pos].chr == ',')
           pos += 1
         end
         break if pos >= size
 
         start = pos
-        while pos < size && !chars[pos].ascii_whitespace?
+        while pos < size && !bytes[pos].chr.ascii_whitespace?
           pos += 1
         end
-        url = chars[start...pos].join
+        url = value.byte_slice(start, pos - start)
 
         if url.ends_with?(',')
           url = url.rstrip(',')
@@ -651,7 +674,7 @@ module Deadfinder
           # contain commas that do not end the candidate.
           in_parens = false
           while pos < size
-            char = chars[pos]
+            char = bytes[pos].chr
             break if char == ',' && !in_parens
             in_parens = true if char == '('
             in_parens = false if char == ')'
@@ -661,8 +684,6 @@ module Deadfinder
 
         urls << url unless url.empty?
       end
-
-      urls
     end
 
     # Verifies `#fragment` targets (`--check-anchors`). This needs the response
@@ -728,7 +749,7 @@ module Deadfinder
         # Deliberately not "[404]": a live page missing an anchor is a
         # different defect from a page that does not exist, and the log
         # line has to say which one the user is looking at.
-        Deadfinder::Logger.found "[anchor-missing] #{url}"
+        Deadfinder::Logger.found "[anchor-missing] #{url}" unless Deadfinder::Logger.silent?
         # `status_counts` is left alone on purpose: it is a histogram of HTTP
         # statuses and this URL really did answer 2xx — only `dead` changes.
         # No dedupe guard is needed: only alive 2xx URLs get here, which
@@ -791,7 +812,10 @@ module Deadfinder
       media_type = response.headers["Content-Type"]?.try { |value| value.partition(';').first.strip.downcase }
       return {nil, true} unless media_type.in?("text/html", "application/xhtml+xml")
 
-      {element_ids(Lexbor::Parser.new(response.body)), true}
+      page = Lexbor::Parser.new(response.body)
+      {element_ids(page), true}
+    ensure
+      page.try &.free
     end
 
     # Everything in `page` a fragment can address.
@@ -800,7 +824,7 @@ module Deadfinder
       # Pre-HTML5 documents still address sections via `<a name="install">`,
       # which browsers honor as a fragment target to this day.
       { {"[id]", "id"}, {"a[name]", "name"} }.each do |(selector, attr)|
-        page.css(selector).each do |element|
+        page.css(selector) do |element|
           value = element.attribute_by(attr)
           ids << value if value && !value.empty?
         end

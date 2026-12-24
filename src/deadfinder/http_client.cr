@@ -455,26 +455,26 @@ module Deadfinder
 
     # Runs a single link status check against `uri`, honoring `--method`.
     # Redirects are never followed here: the 30x status is itself the reported
-    # result (`--include30x`), which is why every call passes 0 hops.
+    # result (`--include30x`). The runner opts out of retaining GET bodies.
     #
     # `force_get` is set by the retry loop once an attempt for this URL has
     # already failed at the transport level: the HEAD probe has nothing left to
     # prove there, and re-running it would make every retry of an unreachable
     # host pay two connect timeouts instead of one.
     def self.check(uri : URI, options : Options, headers : HTTP::Headers,
-                   force_get : Bool = false) : HTTP::Client::Response
+                   force_get : Bool = false, *, discard_body : Bool = false) : HTTP::Client::Response
       case options.http_method
       when METHOD_GET
-        fetch(uri, options, headers, 0, "GET").first
+        request_once(uri, options, headers, "GET", discard_body: discard_body)
       when METHOD_HEAD
-        fetch(uri, options, headers, 0, "HEAD").first
+        request_once(uri, options, headers, "HEAD")
       else
-        return fetch(uri, options, headers, 0, "GET").first if force_get
+        return request_once(uri, options, headers, "GET", discard_body: discard_body) if force_get
 
         # `auto`: HEAD first, GET whenever the HEAD answer is untrustworthy —
         # see METHOD_AUTO for why a HEAD is never allowed to condemn a link.
         head_response = begin
-          fetch(uri, options, headers, 0, "HEAD").first
+          request_once(uri, options, headers, "HEAD")
         rescue ex
           # The host was never reached, so there is nothing a GET could add and
           # a great deal of time it could waste. Propagate; the caller's retry
@@ -493,7 +493,7 @@ module Deadfinder
            !options.dead_status?(head_response.status_code)
           head_response
         else
-          fetch(uri, options, headers, 0, "GET").first
+          request_once(uri, options, headers, "GET", discard_body: discard_body)
         end
       end
     end
@@ -548,7 +548,7 @@ module Deadfinder
     # Claims the host slot with a permit in hand so busy connections cannot
     # bunch up scheduled requests. Releases the permit before any throttle wait.
     private def self.request_once(uri : URI, options : Options,
-                                  headers : HTTP::Headers, method : String) : HTTP::Client::Response
+                                  headers : HTTP::Headers, method : String, *, discard_body : Bool = false) : HTTP::Client::Response
       key = origin_key(uri)
       delay = options.delay.milliseconds
       permits = Runner.permits(options.concurrency)
@@ -558,7 +558,7 @@ module Deadfinder
           remaining = @@throttle.reserve(key, delay)
           next remaining unless remaining.zero?
 
-          response = execute_request(uri, options, headers, method, key)
+          response = execute_request(uri, options, headers, method, key, discard_body)
           if response.status_code.in?(429, 503) && (retry_after = parse_retry_after(response.headers["Retry-After"]?))
             @@throttle.penalize(key, Math.min(retry_after, options.timeout.seconds))
           end
@@ -569,7 +569,7 @@ module Deadfinder
     end
 
     private def self.execute_request(uri : URI, options : Options, headers : HTTP::Headers,
-                                     method : String, origin : String) : HTTP::Client::Response
+                                     method : String, origin : String, discard_body : Bool) : HTTP::Client::Response
       # Only plain direct connections are pooled. With a proxy configured the
       # HTTPS path builds a client on top of a hand-rolled CONNECT tunnel whose
       # lifecycle this pool does not model, and the HTTP path aims every client
@@ -588,7 +588,17 @@ module Deadfinder
           host = uri.host.not_nil!
           request.headers["Host"] = (port = uri.port) ? "#{host}:#{port}" : host
         end
-        response = client.exec(request)
+        response = if discard_body
+                     # Drain before returning a keep-alive client to the pool.
+                     # A read error still closes the client and reaches retries.
+                     client.exec(request) do |res|
+                       res.body_io?.try &.skip_to_end
+                       HTTP::Client::Response.new(res.status, headers: res.headers,
+                         status_message: res.status_message, version: res.version)
+                     end
+                   else
+                     client.exec(request)
+                   end
       rescue ex
         # The connection may be half-written or half-read; reusing it would
         # desynchronize the next response, so it never goes back to the pool.

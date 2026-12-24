@@ -185,7 +185,10 @@ module Deadfinder
       line = line.strip
       next if line.empty? || line.starts_with?('#')
 
+      next unless seen.add?(line)
       if http_target_error(line)
+        # Invalid lines still count individually and must not fill the set.
+        seen.delete(line)
         invalid += 1
         # Cap the per-line reports: a list of bare domains would otherwise
         # bury everything else under one error per line.
@@ -195,7 +198,6 @@ module Deadfinder
         next
       end
 
-      next unless seen.add?(line)
       targets << line
       break if limit > 0 && targets.size >= limit
     end
@@ -254,12 +256,11 @@ module Deadfinder
     end
 
     def add(url : String) : Nil
-      return if @seen.includes?(url)
       if full?
-        @truncated = true
+        @truncated = true unless @seen.includes?(url)
         return
       end
-      @seen << url
+      return unless @seen.add?(url)
       @urls << url
     end
 
@@ -339,15 +340,20 @@ module Deadfinder
       # Relative <loc> values (and relative child-sitemap references) resolve
       # against the document's final location, not the address originally
       # requested.
-      base = final_uri.to_s
+      base = final_uri
       # Whitespace (and a BOM) before `<?xml` is common in generated sitemaps
       # and makes libxml2 call the whole document malformed; drop it.
       body = HttpClient.decompress_if_gzip(response.body).lchop(UTF8_BOM).lstrip
 
       # sitemaps.org also defines a plain-text sitemap: one absolute URL per
       # line. It is no XML document, so it would otherwise be reported dead.
-      if !body.empty? && body.each_line.all? { |line| line.blank? || http_target_error(line).nil? }
-        body.each_line { |line| collect_sitemap_url(collector, line, base, sitemap_url) unless line.blank? }
+      # A minified XML document can be one very large line. Avoid parsing
+      # that whole line as a URI and constructing a diagnostic for it.
+      if !body.empty? && !body.starts_with?('<') && body.each_line.all? { |line| line.blank? || http_target_error(line).nil? }
+        body.each_line do |line|
+          collect_sitemap_url(collector, line, base, sitemap_url) unless line.blank?
+          break if collector.truncated?
+        end
         return
       end
 
@@ -366,7 +372,7 @@ module Deadfinder
       # put back untouched: `&` is literal there. That half of the pattern is
       # possessive so a huge or unterminated section cannot hit the PCRE2 match
       # limit or rescan the document once per `<![CDATA[`.
-      if xml_error(doc) && body.valid_encoding?
+      if xml_error(doc) && body.includes?('&') && body.valid_encoding?
         repaired = body.gsub(/<!\[CDATA\[(?:[^\]]++|\](?!\]>))*+(?:\]\]>|\z)|&(?:amp|lt|gt|quot|apos);|&(?!(?:#\d+|#x[[:xdigit:]]+|\w+);)/) do |m|
           XML_CHAR_REFS[m]? || m
         end
@@ -380,13 +386,16 @@ module Deadfinder
       url_locs = doc.xpath_nodes("//*[local-name()='url']/*[local-name()='loc' and namespace-uri()=namespace-uri(..)]")
       url_locs.each do |node|
         collect_sitemap_url(collector, node.text, base, sitemap_url)
+        break if collector.truncated?
       end
 
       # Check for sitemap index (recursive sitemaps)
       sitemap_locs = [] of String
       doc.xpath_nodes("//*[local-name()='sitemap']/*[local-name()='loc' and namespace-uri()=namespace-uri(..)]").each do |node|
         text = node.text.strip
-        sitemap_locs << text unless text.empty?
+        next if text.empty?
+        sitemap_locs << text
+        break if collector.full?
       end
 
       # Tolerate malformed sitemaps that put <loc> at the top level (no <url>
@@ -399,6 +408,7 @@ module Deadfinder
         top_locs = doc.xpath_nodes("/*[local-name()='loc'] | /*/*[local-name()='loc' and namespace-uri()=namespace-uri(..)]")
         top_locs.each do |node|
           collect_sitemap_url(collector, node.text, base, sitemap_url)
+          break if collector.truncated?
         end
 
         # A 200 that is no sitemap at all (an HTML page, a soft 404) is the
@@ -446,7 +456,7 @@ module Deadfinder
   end
 
   private def self.collect_sitemap_url(collector : SitemapCollector, raw : String,
-                                       base : String, sitemap_url : String) : Nil
+                                       base : URI, sitemap_url : String) : Nil
     text = raw.strip
     return if text.empty?
     if url = generate_url(text, base)
@@ -496,7 +506,11 @@ module Deadfinder
       begin
         # Buffer this target's lines and flush them as one block, so
         # concurrent targets don't shred each other's output.
-        Deadfinder::Logger.buffered { run_with_target(target, options, app) }
+        if Deadfinder::Logger.silent?
+          run_with_target(target, options, app)
+        else
+          Deadfinder::Logger.buffered { run_with_target(target, options, app) }
+        end
       rescue ex
         # `Runner#run` already reports its own failures; this is the
         # last-resort net. A fiber that dies here would stop draining the
@@ -511,14 +525,17 @@ module Deadfinder
   # Anything not dispatched through `run_targets` (a single `url` scan) keeps
   # its existing position at the end.
   private def self.in_target_order(data : Hash(String, V)) : Hash(String, V) forall V
-    order = @@mutex.synchronize { @@target_order.dup }
-    return data if order.size < 2 || data.size < 2
+    return data if data.size < 2
+    order = @@mutex.synchronize do
+      return data if @@target_order.size < 2
+      @@target_order.dup
+    end
 
-    ordered = {} of String => V
+    ordered = Hash(String, V).new(initial_capacity: data.size)
     order.each do |target|
-      next if ordered.has_key?(target)
       if value = data[target]?
         ordered[target] = value
+        return ordered if ordered.size == data.size
       end
     end
     data.each { |key, value| ordered[key] = value unless ordered.has_key?(key) }
@@ -531,7 +548,7 @@ module Deadfinder
   end
 
   def self.calculate_coverage : CoverageResult
-    coverage_summary = {} of String => CoverageTarget
+    coverage_summary = Hash(String, CoverageTarget).new(initial_capacity: @@coverage_data.size)
     total_all_tested = 0
     total_all_dead = 0
     overall_status_counts = {} of String => Int32
@@ -539,21 +556,23 @@ module Deadfinder
     # A target that is itself dead is folded in as one tested-and-dead unit
     # under its own key. Without this a scan whose every target 404s reported
     # "0 tested" coverage even though every single thing it looked at failed.
-    merged = {} of String => TargetCoverage
-    @@coverage_data.each do |target, data|
-      merged[target] = TargetCoverage.new(data.total, data.dead, data.status_counts.dup)
-    end
-    @@dead_targets.each do |target, status|
-      entry = (merged[target] ||= TargetCoverage.new)
-      entry.total += 1
-      entry.dead += 1
-      entry.status_counts[status] = (entry.status_counts[status]? || 0) + 1
+    # Preserve input order without allocating an intermediate copy of
+    # every TargetCoverage. Entries in the shallow copy stay read-only.
+    merged = @@coverage_data
+    unless @@dead_targets.empty?
+      merged = merged.dup
+      @@dead_targets.each_key { |target| merged[target] ||= TargetCoverage.new }
     end
 
     in_target_order(merged).each do |target, data|
       total = data.total
       dead = data.dead
-      status_counts = data.status_counts
+      status_counts = data.status_counts.dup
+      if status = @@dead_targets[target]?
+        total += 1
+        dead += 1
+        status_counts[status] = (status_counts[status]? || 0) + 1
+      end
       coverage_percentage = total > 0 ? ((dead.to_f / total) * 100).round(2) : 0.0
 
       # Scrubbed for the same reason as the report keys in `gen_output`.
@@ -561,7 +580,7 @@ module Deadfinder
         total_tested: total,
         dead_links: dead,
         coverage_percentage: coverage_percentage,
-        status_counts: status_counts.dup
+        status_counts: status_counts
       )
 
       total_all_tested += total
@@ -585,51 +604,45 @@ module Deadfinder
   end
 
   def self.gen_output(options : Options)
-    # Dedupe per-target URLs so a page that references the same link twice
-    # (or is scanned more than once) never lists it twice in the report.
-    #
-    # Every URL is scrubbed on its way into the report: an input line or a
-    # redirect `Location` can carry bytes that are not valid UTF-8 (a Latin-1
-    # `é`), which crashed the YAML and TOML emitters and left the other formats
-    # writing a file strict parsers reject. A valid string comes back untouched.
-    # Keys are scrubbed last because `in_target_order` looks them up raw.
-    # ponytail: two targets that differ only in their invalid bytes scrub to
-    # one key and the later one wins; merge the entries if that ever matters.
-    output_data = in_target_order(@@output.transform_values(&.map(&.scrub).uniq)).transform_keys(&.scrub)
-    # Snapshot so the emitters see one consistent view, and so the `dead_targets`
-    # key can be skipped entirely when empty — existing golden files and
-    # existing consumers must be byte-identical on a run with no dead targets.
-    dead_targets = in_target_order(@@dead_targets.dup).transform_keys(&.scrub)
-    format = options.output_format.downcase
+    return if options.output.empty? && (options.visualize.empty? || !options.coverage)
 
     coverage_info : CoverageResult? = nil
-    if options.coverage && (@@coverage_data.values.any? { |v| v.total > 0 } || !dead_targets.empty?)
+    if options.coverage && (@@coverage_data.each_value.any? { |v| v.total > 0 } || !@@dead_targets.empty?)
       coverage_info = calculate_coverage
     end
 
     unless options.output.empty?
-      content = case format
-                when "yaml", "yml"
-                  generate_yaml(output_data, dead_targets, coverage_info)
-                when "csv"
-                  generate_csv(output_data, dead_targets, coverage_info)
-                when "toml"
-                  generate_toml(output_data, dead_targets, coverage_info)
-                when "sarif"
-                  generate_sarif(output_data, dead_targets, coverage_info)
-                else
-                  generate_json(output_data, dead_targets, coverage_info)
-                end
-      if options.output == STDOUT_FILENAME
-        write_report_to_stdout(content)
-      else
-        # A bad --output path (missing parent dir, no write permission, a path
-        # that is actually a directory, …) would otherwise raise after the whole
-        # scan has run and crash with a stack trace. Degrade to a clear message.
-        begin
-          File.write(options.output, content)
-        rescue ex : IO::Error
-          io_error "Failed to write output file #{options.output}: #{ex.message}"
+      # Dedupe per-target URLs so a page that references the same link twice
+      # (or is scanned more than once) never lists it twice in the report.
+      #
+      # Every URL is scrubbed on its way into the report: an input line or a
+      # redirect `Location` can carry bytes that are not valid UTF-8 (a Latin-1
+      # `é`), which crashed the YAML and TOML emitters and left the other formats
+      # writing a file strict parsers reject. A valid string comes back untouched.
+      # Keys are scrubbed last because `in_target_order` looks them up raw.
+      # ponytail: two targets that differ only in their invalid bytes scrub to
+      # one key and the later one wins; merge the entries if that ever matters.
+      output_data = Hash(String, Array(String)).new(initial_capacity: @@output.size)
+      in_target_order(@@output).each do |target, urls|
+        output_data[target.scrub] = urls.map(&.scrub).uniq!
+      end
+      dead_targets = in_target_order(@@dead_targets).transform_keys(&.scrub)
+      format = options.output_format.downcase
+
+      write_report(options.output) do |io, stdout|
+        case format
+        when "yaml", "yml"
+          generate_yaml(io, output_data, dead_targets, coverage_info)
+        when "csv"
+          generate_csv(io, output_data, dead_targets, coverage_info)
+        when "toml"
+          generate_toml(io, output_data, dead_targets, coverage_info)
+        when "sarif"
+          generate_sarif(io, output_data, dead_targets, coverage_info)
+          io.puts if stdout
+        else
+          generate_json(io, output_data, dead_targets, coverage_info)
+          io.puts if stdout
         end
       end
     end
@@ -647,25 +660,24 @@ module Deadfinder
     end
   end
 
-  # `-o -` streams the report on STDOUT. Logs have already been moved to STDERR
-  # (see `Logger.apply_options`) so the two never interleave. The trailing
-  # newline is added when the format didn't supply one so the stream ends on a
-  # line boundary for `jq`/`yq`. A broken pipe (`... -o - | head`) is swallowed
-  # for the same reason the logger swallows it: it must not crash the run.
-  private def self.write_report_to_stdout(content : String) : Nil
-    io = report_sink
-    begin
-      io.print content
-      io.print '\n' unless content.ends_with?('\n')
+  # Only JSON and SARIF need an extra newline on stdout. Preserve the file
+  # formats and tolerate a consumer closing the pipe early.
+  private def self.write_report(path : String, &) : Nil
+    if path == STDOUT_FILENAME
+      io = report_sink
+      yield io, true
       io.flush
-    rescue IO::Error
+    else
+      File.open(path, "w") { |file| yield file, false }
     end
+  rescue ex : IO::Error
+    io_error "Failed to write output file #{path}: #{ex.message}" unless path == STDOUT_FILENAME
   end
 
-  private def self.generate_json(output_data : Hash(String, Array(String)),
+  private def self.generate_json(io : IO, output_data : Hash(String, Array(String)),
                                  dead_targets : Hash(String, String),
-                                 coverage_info : CoverageResult?) : String
-    JSON.build(indent: "  ") do |json|
+                                 coverage_info : CoverageResult?) : Nil
+    JSON.build(io, indent: "  ") do |json|
       json.object do
         if coverage_info
           json.field("dead_links") { json.object { links_to_json(json, output_data) } }
@@ -745,10 +757,10 @@ module Deadfinder
     end
   end
 
-  private def self.generate_yaml(output_data : Hash(String, Array(String)),
+  private def self.generate_yaml(io : IO, output_data : Hash(String, Array(String)),
                                  dead_targets : Hash(String, String),
-                                 coverage_info : CoverageResult?) : String
-    YAML.build do |yaml|
+                                 coverage_info : CoverageResult?) : Nil
+    YAML.build(io) do |yaml|
       yaml.mapping do
         if coverage_info
           yaml.scalar "dead_links"
@@ -831,10 +843,10 @@ module Deadfinder
     end
   end
 
-  private def self.generate_csv(output_data : Hash(String, Array(String)),
+  private def self.generate_csv(io : IO, output_data : Hash(String, Array(String)),
                                 dead_targets : Hash(String, String),
-                                coverage_info : CoverageResult?) : String
-    CSV.build do |csv|
+                                coverage_info : CoverageResult?) : Nil
+    CSV.build(io) do |csv|
       csv.row "target", "url"
       output_data.each do |target, urls|
         urls.each { |url| csv.row target, url }
@@ -869,62 +881,57 @@ module Deadfinder
     end
   end
 
-  private def self.generate_toml(output_data : Hash(String, Array(String)),
+  private def self.generate_toml(io : IO, output_data : Hash(String, Array(String)),
                                  dead_targets : Hash(String, String),
-                                 coverage_info : CoverageResult?) : String
-    lines = [] of String
-
-    if coverage_info
-      lines << "[dead_links]"
-      output_data.each do |target, urls|
-        lines << "#{toml_key(target)} = #{toml_array(urls)}"
+                                 coverage_info : CoverageResult?) : Nil
+    io.puts "[dead_links]" if coverage_info
+    output_data.each do |target, urls|
+      io << toml_key(target) << " = ["
+      urls.each_with_index do |url, i|
+        io << ", " unless i.zero?
+        io << '"' << toml_escape(url) << '"'
       end
-      append_toml_dead_targets(lines, dead_targets)
-      lines << ""
-      lines << "[coverage.targets]"
-      coverage_info.targets.each do |target, data|
-        lines << "[coverage.targets.#{toml_key(target)}]"
-        lines << "total_tested = #{data.total_tested}"
-        lines << "dead_links = #{data.dead_links}"
-        lines << "dead_link_percentage = #{data.dead_link_percentage}"
-        # Deprecated alias of dead_link_percentage.
-        lines << "coverage_percentage = #{data.coverage_percentage}"
-        lines << "[coverage.targets.#{toml_key(target)}.status_counts]"
-        data.status_counts.each do |code, count|
-          lines << "#{toml_key(code)} = #{count}"
-        end
-      end
-      lines << ""
-      lines << "[coverage.summary]"
-      lines << "total_tested = #{coverage_info.summary.total_tested}"
-      lines << "total_dead = #{coverage_info.summary.total_dead}"
-      lines << "overall_dead_link_percentage = #{coverage_info.summary.overall_dead_link_percentage}"
-      # Deprecated alias of overall_dead_link_percentage.
-      lines << "overall_coverage_percentage = #{coverage_info.summary.overall_coverage_percentage}"
-      lines << "[coverage.summary.overall_status_counts]"
-      coverage_info.summary.overall_status_counts.each do |code, count|
-        lines << "#{toml_key(code)} = #{count}"
-      end
-    else
-      output_data.each do |target, urls|
-        lines << "#{toml_key(target)} = #{toml_array(urls)}"
-      end
-      # Must come after the bare top-level pairs: everything following a TOML
-      # table header belongs to that table.
-      append_toml_dead_targets(lines, dead_targets)
+      io.puts "]"
     end
 
-    lines.join("\n") + "\n"
-  end
+    # Table headers must follow all bare top-level pairs.
+    unless dead_targets.empty?
+      io.puts if coverage_info || !output_data.empty?
+      io.puts "[dead_targets]"
+      dead_targets.each do |target, status|
+        io.puts "#{toml_key(target)} = \"#{toml_escape(status)}\""
+      end
+    end
 
-  # See `dead_targets_to_json`: no table header at all when there is nothing
-  # to report.
-  private def self.append_toml_dead_targets(lines : Array(String), dead_targets : Hash(String, String)) : Nil
-    return if dead_targets.empty?
-    lines << "" unless lines.empty?
-    lines << "[dead_targets]"
-    dead_targets.each do |target, status|
-      lines << "#{toml_key(target)} = \"#{toml_escape(status)}\""
+    unless coverage_info
+      io.puts if output_data.empty? && dead_targets.empty?
+      return
+    end
+
+    io.puts
+    io.puts "[coverage.targets]"
+    coverage_info.targets.each do |target, data|
+      key = toml_key(target)
+      io.puts "[coverage.targets.#{key}]"
+      io.puts "total_tested = #{data.total_tested}"
+      io.puts "dead_links = #{data.dead_links}"
+      io.puts "dead_link_percentage = #{data.dead_link_percentage}"
+      io.puts "coverage_percentage = #{data.coverage_percentage}"
+      io.puts "[coverage.targets.#{key}.status_counts]"
+      data.status_counts.each do |code, count|
+        io.puts "#{toml_key(code)} = #{count}"
+      end
+    end
+    summary = coverage_info.summary
+    io.puts
+    io.puts "[coverage.summary]"
+    io.puts "total_tested = #{summary.total_tested}"
+    io.puts "total_dead = #{summary.total_dead}"
+    io.puts "overall_dead_link_percentage = #{summary.overall_dead_link_percentage}"
+    io.puts "overall_coverage_percentage = #{summary.overall_coverage_percentage}"
+    io.puts "[coverage.summary.overall_status_counts]"
+    summary.overall_status_counts.each do |code, count|
+      io.puts "#{toml_key(code)} = #{count}"
     end
   end
 
@@ -932,9 +939,9 @@ module Deadfinder
   # rule id "DEAD_LINK". The scanned target is attached as a related
   # location so downstream tools (GitHub code scanning, editors) can link
   # back to the page on which the broken URL was found.
-  private def self.generate_sarif(output_data : Hash(String, Array(String)),
+  private def self.generate_sarif(io : IO, output_data : Hash(String, Array(String)),
                                   dead_targets : Hash(String, String),
-                                  coverage_info : CoverageResult?) : String
+                                  coverage_info : CoverageResult?) : Nil
     log = Sarif::Builder.build do |b|
       b.run("deadfinder", Deadfinder::VERSION) do |r|
         r.information_uri("https://github.com/hahwul/deadfinder")
@@ -983,21 +990,16 @@ module Deadfinder
         end
       end
     end
-    log.to_pretty_json
+    log.to_pretty_json(io)
   end
 
   private def self.toml_key(key : String) : String
     # TOML keys with special chars need quoting
-    if key.matches?(/^[a-zA-Z0-9_-]+$/)
+    if key.matches?(/\A[a-zA-Z0-9_-]+\z/)
       key
     else
       "\"#{toml_escape(key)}\""
     end
-  end
-
-  private def self.toml_array(arr : Array(String)) : String
-    items = arr.map { |s| "\"#{toml_escape(s)}\"" }
-    "[#{items.join(", ")}]"
   end
 
   # Escape a string for a TOML basic string. In addition to backslash and
@@ -1005,6 +1007,8 @@ module Deadfinder
   # U+007F) inside basic strings, so they must be emitted as escapes — otherwise
   # a URL containing an embedded newline/CR would produce unparseable TOML.
   private def self.toml_escape(s : String) : String
+    return s unless s.each_byte.any? { |b| b < 0x20 || b == 0x7F || b == '"'.ord || b == '\\'.ord }
+
     String.build do |io|
       s.each_char do |c|
         case c

@@ -498,10 +498,31 @@ describe Deadfinder::Runner do
       called.should be_false
     end
 
+    it "processes a single-worker queue in the caller with its log buffer" do
+      parent = Fiber.current
+      buffer = IO::Memory.new
+      seen = [] of Tuple(Fiber, IO::Memory?)
+      Deadfinder::Logger.with_buffer(buffer) do
+        Deadfinder.each_concurrently([1, 2], 1) do |_|
+          seen << {Fiber.current, Deadfinder::Logger.current_buffer}
+        end
+      end
+      seen.should eq([{parent, buffer}, {parent, buffer}])
+    end
+
     it "walks a Hash as key/value pairs" do
       seen = [] of String
       Deadfinder.each_concurrently({"a" => 1, "b" => 2}, 2) { |(k, v)| seen << "#{k}#{v}" }
       seen.sort.should eq ["a1", "b2"]
+    end
+
+    it "finishes the queue when every worker hits an exception" do
+      completed = [] of Int32
+      Deadfinder.each_concurrently((1..100).to_a, 2) do |item|
+        raise "bad item" if item <= 2
+        completed << item
+      end
+      completed.sort.should eq((3..100).to_a)
     end
 
     it "still returns when the block raises" do
@@ -1126,6 +1147,17 @@ describe Deadfinder::Runner do
         "http://nodesc.test/a.png",
         "http://nodesc.test/b.png",
       ]
+    end
+
+    it "keeps UTF-8 and embedded commas across parenthesized descriptors" do
+      target = "http://images.test/"
+      html = %(<img srcset="/한,글.png calc(1,2), /雪.png,, /end.png 2x">)
+      WebMock.stub(:get, target).to_return(body: html)
+      args = make_runner_args
+      expected = %w(한,글.png 雪.png end.png).map { |name| target + name }
+      expected.each { |url| args[:status_cache][url] = 404 }
+      Deadfinder::Runner.new.run(target, default_test_options, **args)
+      args[:output][target].sort.should eq expected.sort
     end
 
     it "ignores an empty or whitespace-only srcset" do

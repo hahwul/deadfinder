@@ -1,3 +1,4 @@
+require "file_utils"
 require "../spec_helper"
 
 # Covers the CI-facing half of the reporting surface: the `--fail-on-dead`
@@ -317,6 +318,16 @@ describe "reporting" do
       json["coverage"]["summary"]["total_tested"].as_i.should eq 1
     end
 
+    it "isolates the merged histogram from both the scan and later reports" do
+      target = "http://gone.test"
+      counts = {"404" => 1}
+      Deadfinder.coverage_data[target] = Deadfinder::TargetCoverage.new(1, 1, counts)
+      Deadfinder.record_dead_target(target, 404, default_test_options)
+      Deadfinder.calculate_coverage.targets[target].status_counts.clear
+      counts.should eq({"404" => 1})
+      Deadfinder.calculate_coverage.targets[target].status_counts.should eq({"404" => 2})
+    end
+
     it "leaves the module-level coverage_data untouched" do
       Deadfinder.dead_targets["http://gone.test"] = "404"
       Deadfinder.calculate_coverage
@@ -378,6 +389,36 @@ describe "reporting" do
   end
 
   describe "-o - streams the report to STDOUT" do
+    %w(json sarif csv yaml yml toml).each do |format|
+      it "streams the same #{format} bytes as a file, with a final newline" do
+        Deadfinder.output["https://example.test"] = ["https://example.test/한글", "https://example.test/한글"]
+        Deadfinder.coverage_data["https://example.test"] = Deadfinder::TargetCoverage.new(1, 1, {"404" => 1})
+        expected = report_for(format, coverage: true)
+        sink = IO::Memory.new
+        Deadfinder.report_sink = sink
+        options = default_test_options
+        options.output = "-"
+        options.output_format = format
+        options.coverage = true
+        Deadfinder.gen_output(options)
+        sink.to_s.should eq(expected.chomp + "\n")
+      end
+    end
+
+    it "tolerates a closed report pipe in every format" do
+      Deadfinder.output["https://example.test"] = ["https://example.test/" + ("x" * 65536)]
+      sink = IO::Memory.new
+      sink.close
+      Deadfinder.report_sink = sink
+      options = default_test_options
+      options.output = "-"
+      %w(json yaml csv toml sarif).each do |format|
+        options.output_format = format
+        Deadfinder.gen_output(options)
+        Deadfinder.io_failed?.should be_false
+      end
+    end
+
     it "writes the report to the report sink instead of a file named `-`" do
       Deadfinder.output["http://example.com"] = ["http://example.com/dead"]
       sink = IO::Memory.new

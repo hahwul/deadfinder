@@ -18,11 +18,11 @@ module Deadfinder
     # unfiltered. The block is handed the reason, so the caller can report it
     # once per target rather than once per URL.
     def self.match?(url : String, pattern : String, &) : Bool
-      matches?(url, pattern) { |reason| yield reason; false }
+      matches?(url, pattern, compile(pattern)) { |reason| yield reason; false }
     end
 
     def self.ignore?(url : String, pattern : String, &) : Bool
-      matches?(url, pattern) { |reason| yield reason; true }
+      matches?(url, pattern, compile(pattern)) { |reason| yield reason; true }
     end
 
     def self.match?(url : String, pattern : String) : Bool
@@ -33,10 +33,24 @@ module Deadfinder
       ignore?(url, pattern) { }
     end
 
+    # Validation and the cache lock are per pattern, not per URL. Both
+    # filters exclude a URL when the regex engine gives up on it.
+    def self.filter!(links : Hash(String, Array(String)), pattern : String, *, ignore : Bool, &)
+      regex = compile(pattern)
+      links.each_value do |urls|
+        urls.select! do |url|
+          matched = matches?(url, pattern, regex) do |reason|
+            yield reason
+            ignore
+          end
+          matched != ignore
+        end
+      end
+    end
+
     # Yields the reason when PCRE2 gives up on `url`; the block's value is then
     # the answer.
-    private def self.matches?(url : String, pattern : String, & : String -> Bool) : Bool
-      regex = compile(pattern)
+    private def self.matches?(url : String, pattern : String, regex : Regex, & : String -> Bool) : Bool
       begin
         regex.matches?(url)
       rescue ex : Regex::Error

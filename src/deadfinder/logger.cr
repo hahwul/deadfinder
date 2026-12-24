@@ -117,11 +117,11 @@ module Deadfinder
     end
 
     private def self.flush_buffer(buffer : IO::Memory) : Nil
-      block = buffer.to_s
+      block = buffer.to_slice
       return if block.empty?
       @@mutex.synchronize do
         begin
-          @@sink.print block
+          @@sink.write_string(block)
         rescue IO::Error
         end
       end
