@@ -44,13 +44,13 @@ module Deadfinder
 
     def self.log(prefix : String, text : String, color : Symbol)
       return if silent?
-      print_line("#{prefix.colorize(color)}#{text}\n")
+      print_line { |io| io << prefix.colorize(color) << text << '\n' }
     end
 
     def self.sub_log(prefix : String, is_end : Bool, text : String, color : Symbol)
       return if silent?
       indent = is_end ? "  \u2514\u2500\u2500 " : "  \u251C\u2500\u2500 "
-      print_line("#{indent.colorize(color)}#{prefix.colorize(color)}#{text}\n")
+      print_line { |io| io << indent.colorize(color) << prefix.colorize(color) << text << '\n' }
     end
 
     # Centralized writer. A closed/broken output stream (e.g. STDOUT piped to a
@@ -58,15 +58,15 @@ module Deadfinder
     # logging can never crash a scan or leave the worker accounting unbalanced.
     # `@@sink` is read directly rather than through `sink` because the mutex is
     # already held here and Crystal's Mutex is not reentrant.
-    private def self.print_line(line : String)
+    private def self.print_line(&)
       @@mutex.synchronize do
         # The `empty?` check keeps the common single-target path from hashing a
         # Fiber for every link checked.
         if !@@buffers.empty? && (buffer = @@buffers[Fiber.current]?)
-          buffer << line
+          yield buffer
         else
           begin
-            @@sink.print line
+            @@sink.print String.build { |io| yield io }
           rescue IO::Error
           end
         end
