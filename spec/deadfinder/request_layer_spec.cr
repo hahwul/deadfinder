@@ -142,6 +142,19 @@ describe "request layer" do
     end
 
     describe ".check" do
+      it "drains a confirming GET without retaining the body or losing headers" do
+        url = "http://example.com/large"
+        body = IO::Memory.new("x" * 1_000_000)
+        WebMock.stub(:head, url).to_return(status: 405)
+        WebMock.stub(:get, url).to_return(body_io: body, status: 503, headers: HTTP::Headers{"Retry-After" => "0"})
+        response = Deadfinder::HttpClient.check(URI.parse(url), default_test_options, HTTP::Headers.new)
+        response.status_code.should eq 503
+        response.headers["Retry-After"].should eq "0"
+        response.body.should be_empty
+        response.body_io?.should be_nil
+        body.pos.should eq body.size
+      end
+
       it "uses HEAD alone when the server answers it happily" do
         # No GET stub: WebMock raises on any unstubbed request, so this fails
         # loudly if a GET is issued.
