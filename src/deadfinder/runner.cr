@@ -144,6 +144,7 @@ module Deadfinder
 
     # Requests currently being made, keyed by URL. See `resolve_status`.
     @@inflight = {} of String => Channel(Nil)?
+    @@anchor_inflight = {} of String => Channel(Nil)?
     @@shared_mutex = Mutex.new
 
     # Fragment names per document, read at most once per run however many
@@ -170,19 +171,21 @@ module Deadfinder
     # relevant to back-to-back runs in one process (tests, embedded usage).
     def self.reset_shared_state : Nil
       @@shared_mutex.synchronize do
-        @@inflight.each_value { |waiters| waiters.try &.close }
-        @@inflight.clear
-        @@anchor_ids.clear
+        {@@inflight, @@anchor_inflight}.each do |pending|
+          pending.each_value { |waiters| waiters.try &.close }
+          pending.clear
+        end
+        @@anchor_ids = {} of String => Set(String)? unless @@anchor_ids.empty?
       end
     end
 
     # Called under @@shared_mutex after checking the corresponding cache.
     # An absent key is unclaimed, nil marks an owner with no waiters.
-    private def claim_request(key : String) : Channel(Nil)?
-      if @@inflight.has_key?(key)
-        @@inflight[key] ||= Channel(Nil).new
+    private def claim_request(pending : Hash(String, Channel(Nil)?), key : String) : Channel(Nil)?
+      if pending.has_key?(key)
+        pending[key] ||= Channel(Nil).new
       else
-        @@inflight[key] = nil
+        pending[key] = nil
       end
     end
 
@@ -479,7 +482,7 @@ module Deadfinder
           if cached = status_cache[url]?
             return cached
           end
-          pending = @@shared_mutex.synchronize { claim_request(url) }
+          pending = @@shared_mutex.synchronize { claim_request(@@inflight, url) }
         end
 
         if pending
@@ -806,19 +809,17 @@ module Deadfinder
     #
     # Run-wide like the status cache, and for the same reason: thirty pages
     # linking to `/doc#x` used to read `/doc` thirty times. The in-flight
-    # registry is shared with `resolve_status` (under a key no URL can equal),
+    # registry for body reads is separate from the status registry,
     # so a second target arriving mid-fetch waits — holding no permit — and
     # then reads the cache instead of duplicating the request. After a
     # transient failure there is nothing cached and a waiter fetches itself.
     private def anchor_ids(url : String, options : Options) : Set(String)?
-      key = "anchors #{url}"
-
       loop do
         pending = nil
 
         @@shared_mutex.synchronize do
           return @@anchor_ids[url] if @@anchor_ids.has_key?(url)
-          pending = claim_request(key)
+          pending = claim_request(@@anchor_inflight, url)
         end
 
         if pending
@@ -836,7 +837,7 @@ module Deadfinder
           @@shared_mutex.synchronize { @@anchor_ids[url] = ids } if definitive
           return ids
         ensure
-          @@shared_mutex.synchronize { @@inflight.delete(key).try(&.close) }
+          @@shared_mutex.synchronize { @@anchor_inflight.delete(url).try(&.close) }
         end
       end
     end
