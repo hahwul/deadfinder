@@ -215,7 +215,6 @@ module Deadfinder
       # the page itself answered with, so coverage stays `total ==
       # sum(status_counts)` with them in it.
       own_anchors.each do |(url, _)|
-        record_total(target, options, coverage_data, mutex)
         record_status(target, url, response.status_code, options, output, coverage_data, mutex)
       end
       if own_ids
@@ -338,7 +337,6 @@ module Deadfinder
       # One request, but every link that pointed at it is recorded, so
       # fragment variants are neither lost nor re-fetched.
       linked_urls.each do |url|
-        record_total(target, options, coverage_data, mutex)
         if status_code == ERROR_STATUS
           record_dead(target, url, "error", options, output, coverage_data, mutex)
         else
@@ -555,16 +553,6 @@ module Deadfinder
       page_url
     end
 
-    private def record_total(target : String, options : Options,
-                             coverage_data : Hash(String, TargetCoverage),
-                             mutex : Mutex) : Nil
-      return unless options.coverage
-      mutex.synchronize do
-        coverage_data[target] ||= TargetCoverage.new
-        coverage_data[target].total += 1
-      end
-    end
-
     private def record_status(target : String, url : String, status_code : Int32,
                               options : Options,
                               output : Hash(String, Array(String)),
@@ -580,8 +568,10 @@ module Deadfinder
       # so we don't serialize every live link on the cache-set mutex.
       return unless options.coverage
       mutex.synchronize do
-        counts = (coverage_data[target] ||= TargetCoverage.new).status_counts
-        counts[status_code.to_s] = (counts[status_code.to_s]? || 0) + 1
+        entry = (coverage_data[target] ||= TargetCoverage.new)
+        entry.total += 1
+        key = status_code.to_s
+        entry.status_counts[key] = (entry.status_counts[key]? || 0) + 1
       end
     end
 
@@ -598,7 +588,11 @@ module Deadfinder
         next unless options.coverage
         entry = (coverage_data[target] ||= TargetCoverage.new)
         entry.dead += 1
-        entry.status_counts[status_key] = (entry.status_counts[status_key]? || 0) + 1 if status_key
+        # Missing anchors already contributed their successful HTTP status.
+        if status_key
+          entry.total += 1
+          entry.status_counts[status_key] = (entry.status_counts[status_key]? || 0) + 1
+        end
       end
     end
 
