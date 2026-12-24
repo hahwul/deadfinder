@@ -8,9 +8,6 @@ on:
 permissions:
   contents: write
 
-env:
-  CRYSTAL_BUILD_IMAGE: crystallang/crystal:1.22.0-alpine
-
 jobs:
   build-linux:
     strategy:
@@ -18,28 +15,30 @@ jobs:
       matrix:
         include:
           - arch: x86_64
+            platform: amd64
             runs-on: ubuntu-latest
           - arch: aarch64
+            platform: arm64
             runs-on: ubuntu-24.04-arm
     runs-on: ${{ matrix.runs-on }}
     steps:
       - uses: actions/checkout@v7
 
-      - name: Build static binary (Alpine / musl)
-        run: |
-          docker run --rm -v "$PWD":/workspace -w /workspace \
-            ${{ env.CRYSTAL_BUILD_IMAGE }} \
-            sh -c 'apk add --no-cache cmake make g++ \
-                   && shards install \
-                   && crystal build src/cli_main.cr -o deadfinder --release --static --no-debug'
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Export static binary (Alpine / musl)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: packaging/docker/Dockerfile
+          platforms: linux/${{ matrix.platform }}
+          target: binary
+          outputs: type=local,dest=dist
+          cache-from: type=gha,scope=ghcr-linux-${{ matrix.platform }}
 
       - name: Package
         run: |
-          # Docker container ran as root, so the binary lands as root-owned.
-          # Reclaim ownership before chmod, otherwise it fails with EPERM.
-          sudo chown "$(id -u):$(id -g)" deadfinder
-          chmod +x deadfinder
-          tar czf deadfinder-linux-${{ matrix.arch }}.tar.gz deadfinder
+          tar czf deadfinder-linux-${{ matrix.arch }}.tar.gz -C dist deadfinder
           sha256sum deadfinder-linux-${{ matrix.arch }}.tar.gz > deadfinder-linux-${{ matrix.arch }}.tar.gz.sha256
 
       - name: Upload to release
