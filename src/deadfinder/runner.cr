@@ -747,18 +747,18 @@ module Deadfinder
                                        output : Hash(String, Array(String)),
                                        coverage_data : Hash(String, TargetCoverage),
                                        mutex : Mutex) : Nil
-      entries.each do |(url, fragment)|
+      missing = entries.compact_map do |url, fragment|
         next if ids.includes?(fragment)
-        # Deliberately not "[404]": a live page missing an anchor is a
-        # different defect from a page that does not exist, and the log
-        # line has to say which one the user is looking at.
         Deadfinder::Logger.found "[anchor-missing] #{url}" unless Deadfinder::Logger.silent?
-        # `status_counts` is left alone on purpose: it is a histogram of HTTP
-        # statuses and this URL really did answer 2xx — only `dead` changes.
-        mutex.synchronize do
-          (output[target] ||= [] of String) << url
-          coverage_data[target].dead += 1 if options.coverage
-        end
+        url
+      end
+      return if missing.empty?
+
+      # The HTTP pass already counted these links as successful. Only the
+      # number of dead links changes when a fragment is missing.
+      mutex.synchronize do
+        (output[target] ||= [] of String).concat(missing)
+        coverage_data[target].dead += missing.size if options.coverage
       end
     end
 
