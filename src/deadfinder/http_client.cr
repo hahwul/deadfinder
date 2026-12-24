@@ -311,7 +311,8 @@ module Deadfinder
 
       def reset : Nil
         @mutex.synchronize do
-          @next_slot = {} of String => MonotonicTime
+          # The common no-delay scan never allocated any entries.
+          @next_slot = {} of String => MonotonicTime unless @next_slot.empty?
           @until_sweep = SWEEP_INTERVAL
           @penalized = false
         end

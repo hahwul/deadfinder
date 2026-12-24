@@ -124,7 +124,7 @@ module Deadfinder
       @@coverage_data = reset_map(@@coverage_data)
       @@status_cache = reset_map(@@status_cache)
       @@dead_targets = reset_map(@@dead_targets)
-      @@target_order = [] of Array(String)
+      @@target_order.clear
       @@io_failed = false
     end
     Runner.reset_shared_state
