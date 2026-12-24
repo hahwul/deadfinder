@@ -18,7 +18,7 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: write
@@ -26,12 +26,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [linux/amd64, linux/arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
 
       - name: Setup Docker buildx
         uses: docker/setup-buildx-action@v4
@@ -50,21 +51,17 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
 
-      - name: Prepare platform slug
-        id: platform
-        run: echo "slug=$(echo '${{ matrix.platform }}' | tr '/' '-')" >> "$GITHUB_OUTPUT"
-
       - name: Build and push by digest
         id: build
         uses: docker/build-push-action@v7
         with:
           context: .
           file: packaging/docker/Dockerfile
-          platforms: ${{ matrix.platform }}
+          platforms: linux/${{ matrix.arch }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=ghcr-${{ steps.platform.outputs.slug }}
-          cache-to: type=gha,mode=max,scope=ghcr-${{ steps.platform.outputs.slug }}
+          cache-from: type=gha,scope=ghcr-linux-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=ghcr-linux-${{ matrix.arch }}
           # push-by-digest only pushes the image manifest; provenance wraps it in
           # a manifest list, so the reported digest would point at a list that
           # was never pushed and the merge step fails with "not found".
@@ -80,7 +77,7 @@ jobs:
       - name: Upload digest
         uses: actions/upload-artifact@v7
         with:
-          name: digests-${{ steps.platform.outputs.slug }}
+          name: digests-linux-${{ matrix.arch }}
           path: /tmp/digests/*
           if-no-files-found: error
           retention-days: 1
