@@ -222,7 +222,7 @@ module Deadfinder
       end
 
       # Log coverage summary
-      if options.coverage
+      if options.coverage && !Deadfinder::Logger.silent?
         mutex.synchronize do
           if data = coverage_data[target]?
             if data.total > 0
@@ -249,16 +249,18 @@ module Deadfinder
 
       all_links = Set(String).new
       links.each_value { |urls| all_links.concat(urls) }
-      total_links_count = all_links.size
-      link_info = links.compact_map { |type, urls|
-        "#{type}:#{urls.size}" if urls.size > 0
-      }.join(" / ")
-      if link_info.empty?
-        # Say so explicitly: silence here used to be indistinguishable from a
-        # page that was fetched but never parsed.
-        Deadfinder::Logger.sub_info "Discovered 0 URLs on this page, nothing to check."
-      else
-        Deadfinder::Logger.sub_info "Discovered #{total_links_count} URLs, currently checking them. [#{link_info}]"
+      unless Deadfinder::Logger.silent?
+        total_links_count = all_links.size
+        link_info = links.compact_map { |type, urls|
+          "#{type}:#{urls.size}" if urls.size > 0
+        }.join(" / ")
+        if link_info.empty?
+          # Say so explicitly: silence here used to be indistinguishable from a
+          # page that was fetched but never parsed.
+          Deadfinder::Logger.sub_info "Discovered 0 URLs on this page, nothing to check."
+        else
+          Deadfinder::Logger.sub_info "Discovered #{total_links_count} URLs, currently checking them. [#{link_info}]"
+        end
       end
 
       # Relative links resolve against `<base href>` when the document declares
@@ -559,7 +561,7 @@ module Deadfinder
                               coverage_data : Hash(String, TargetCoverage),
                               mutex : Mutex) : Nil
       if options.dead_status?(status_code)
-        Deadfinder::Logger.found "[#{status_code}] #{url}"
+        Deadfinder::Logger.found "[#{status_code}] #{url}" unless Deadfinder::Logger.silent?
         return record_dead(target, url, status_code.to_s, options, output, coverage_data, mutex)
       end
 
@@ -739,7 +741,7 @@ module Deadfinder
         # Deliberately not "[404]": a live page missing an anchor is a
         # different defect from a page that does not exist, and the log
         # line has to say which one the user is looking at.
-        Deadfinder::Logger.found "[anchor-missing] #{url}"
+        Deadfinder::Logger.found "[anchor-missing] #{url}" unless Deadfinder::Logger.silent?
         # `status_counts` is left alone on purpose: it is a histogram of HTTP
         # statuses and this URL really did answer 2xx — only `dead` changes.
         # No dedupe guard is needed: only alive 2xx URLs get here, which

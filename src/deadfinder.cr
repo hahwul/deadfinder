@@ -506,7 +506,11 @@ module Deadfinder
       begin
         # Buffer this target's lines and flush them as one block, so
         # concurrent targets don't shred each other's output.
-        Deadfinder::Logger.buffered { run_with_target(target, options, app) }
+        if Deadfinder::Logger.silent?
+          run_with_target(target, options, app)
+        else
+          Deadfinder::Logger.buffered { run_with_target(target, options, app) }
+        end
       rescue ex
         # `Runner#run` already reports its own failures; this is the
         # last-resort net. A fiber that dies here would stop draining the
