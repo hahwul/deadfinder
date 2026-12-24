@@ -107,15 +107,24 @@ module Deadfinder
     self.report_sink = STDOUT
   end
 
+  # Hash#clear retains its backing buffers. Keep small maps reusable, but
+  # avoid clearing the high-water allocation of a bulk scan on every
+  # later reset. References retained by callers must also see an empty map.
+  private def self.reset_map(data : Hash(String, V)) : Hash(String, V) forall V
+    large = data.size >= 4096
+    data.clear
+    large ? Hash(String, V).new : data
+  end
+
   # Clears module-level accumulator state so back-to-back runs in the
   # same process (e.g. tests, embedded usage) start from a clean slate.
   def self.reset_state : Nil
     @@mutex.synchronize do
-      @@output.clear
-      @@coverage_data.clear
-      @@status_cache.clear
-      @@dead_targets.clear
-      @@target_order.clear
+      @@output = reset_map(@@output)
+      @@coverage_data = reset_map(@@coverage_data)
+      @@status_cache = reset_map(@@status_cache)
+      @@dead_targets = reset_map(@@dead_targets)
+      @@target_order = [] of Array(String)
       @@io_failed = false
     end
     Runner.reset_shared_state

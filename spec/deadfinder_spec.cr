@@ -26,6 +26,15 @@ describe Deadfinder do
       Deadfinder.status_cache.should be_empty
     end
 
+    it "releases large caches while clearing references held by callers" do
+      cache = Deadfinder.status_cache
+      5000.times { |i| cache[i.to_s] = 200 }
+      Deadfinder.reset_state
+      cache.should be_empty
+      Deadfinder.status_cache.should be_empty
+      Deadfinder.status_cache.should_not be cache
+    end
+
     it "clears a recorded I/O failure" do
       Deadfinder.io_error "simulated by the spec"
       Deadfinder.io_failed?.should be_true
