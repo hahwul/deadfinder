@@ -222,8 +222,11 @@ module Deadfinder
     # A caller claims a slot only when it can start a request. Waiting callers
     # check again after sleeping so they respect any newly applied Retry-After.
     class HostThrottle
+      private SWEEP_INTERVAL = 256
+
       def initialize
         @next_slot = {} of String => MonotonicTime
+        @until_sweep = SWEEP_INTERVAL
         @mutex = Mutex.new
         @penalized = false
       end
@@ -251,6 +254,7 @@ module Deadfinder
 
           if delay > Time::Span.zero
             @next_slot[key] = now + delay
+            prune_expired(now)
           else
             @next_slot.delete(key)
           end
@@ -264,16 +268,32 @@ module Deadfinder
       def penalize(key : String, span : Time::Span) : Nil
         return if span <= Time::Span.zero
         @mutex.synchronize do
-          until_time = HttpClient.monotonic_now + span
+          now = HttpClient.monotonic_now
+          until_time = now + span
           slot = @next_slot[key]?
           @next_slot[key] = until_time if slot.nil? || slot < until_time
           @penalized = true
+          prune_expired(now)
         end
+      end
+
+      # Sweep after at least as many writes as there are live origins.
+      # This amortizes the scan even if every host has a long delay.
+      private def prune_expired(now : MonotonicTime) : Nil
+        @until_sweep -= 1
+        return unless @until_sweep.zero?
+        @next_slot.reject! { |_, deadline| deadline <= now }
+        @until_sweep = Math.max(SWEEP_INTERVAL, @next_slot.size)
+      end
+
+      def tracked_origins : Int32
+        @mutex.synchronize { @next_slot.size }
       end
 
       def reset : Nil
         @mutex.synchronize do
-          @next_slot.clear
+          @next_slot = {} of String => MonotonicTime unless @next_slot.empty?
+          @until_sweep = SWEEP_INTERVAL
           @penalized = false
         end
       end

@@ -441,6 +441,16 @@ describe "request layer" do
         elapsed.should be >= 70.milliseconds
       end
 
+      it "reclaims old origins without forgetting active penalties" do
+        throttle = Deadfinder::HttpClient::HostThrottle.new
+        throttle.penalize("busy", 1.minute)
+        200.times { |i| throttle.reserve(i.to_s, 1.millisecond) }
+        sleep 5.milliseconds
+        512.times { throttle.reserve("active", 1.nanosecond) }
+        throttle.tracked_origins.should be <= 2
+        throttle.reserve("busy", Time::Span.zero).should be > Time::Span.zero
+      end
+
       it "throttles per host, so a slow host does not stall the others" do
         throttle = Deadfinder::HttpClient::HostThrottle.new
         throttle.acquire("slow", 500.milliseconds)
