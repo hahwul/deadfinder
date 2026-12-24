@@ -335,6 +335,23 @@ describe "reporting" do
       results.map { |r| r["ruleId"].as_s }.should contain "DEAD_TARGET"
     end
 
+    it "refreshes every SARIF message, location and source between groups" do
+      targets = %w(https://one.test https://two.test)
+      targets.each_with_index do |page, index|
+        Deadfinder.dead_targets[page] = (404 + index).to_s
+        Deadfinder.output[page] = [page + "/broken"]
+      end
+      results = JSON.parse(report_for("sarif"))["runs"][0]["results"].as_a
+      targets.each_with_index do |page, index|
+        results[index]["message"]["text"].as_s.should eq "Dead target: #{page} (#{404 + index})"
+        results[index]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"].as_s.should eq page
+        link = results[index + 2]
+        link["locations"][0]["physicalLocation"]["artifactLocation"]["uri"].as_s.should eq page + "/broken"
+        link["relatedLocations"][0]["physicalLocation"]["artifactLocation"]["uri"].as_s.should eq page
+        link["message"]["text"].as_s.should eq "Dead link detected: #{page}/broken (found on #{page})"
+      end
+    end
+
     it "keeps streamed SARIF rule indices and related locations in order" do
       target = "https://example.test"
       Deadfinder.dead_targets[target] = "404"

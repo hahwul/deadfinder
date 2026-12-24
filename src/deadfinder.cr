@@ -1031,25 +1031,45 @@ module Deadfinder
     end
   end
 
+  private def self.sarif_location(artifact : Sarif::ArtifactLocation, message : String? = nil) : Sarif::Location
+    Sarif::Location.new(
+      physical_location: Sarif::PhysicalLocation.new(artifact_location: artifact),
+      message: message.try { |text| Sarif::Message.new(text: text) }
+    )
+  end
+
   private def self.sarif_results(json : JSON::Builder, rules, output_data, dead_targets) : Nil
-    dead_targets.each do |target, status|
-      result = Sarif::ResultBuilder.new
-      result.message("Dead target: #{target} (#{status})")
-      result.rule_id("DEAD_TARGET")
-      result.level(Sarif::Level::Error)
-      result.location(uri: target)
-      result.build(rules).to_json(json)
+    # Serialization is synchronous. Each rule can reuse its own result
+    # and location objects, updating only the URIs and message text.
+    unless dead_targets.empty?
+      page = Sarif::ArtifactLocation.new
+      failed = Sarif::Result.new(
+        message: Sarif::Message.new, level: Sarif::Level::Error,
+        rule_id: "DEAD_TARGET", rule_index: rules.index { |rule| rule.id == "DEAD_TARGET" },
+        locations: [sarif_location(page)]
+      )
+      dead_targets.each do |target, status|
+        page.uri = target
+        failed.message.text = "Dead target: #{target} (#{status})"
+        failed.to_json(json)
+      end
     end
 
+    return if output_data.empty?
+    link = Sarif::ArtifactLocation.new
+    source = Sarif::ArtifactLocation.new
+    broken = Sarif::Result.new(
+      message: Sarif::Message.new, level: Sarif::Level::Warning,
+      rule_id: "DEAD_LINK", rule_index: rules.index { |rule| rule.id == "DEAD_LINK" },
+      locations: [sarif_location(link)],
+      related_locations: [sarif_location(source, "Referenced from this page")]
+    )
     each_report_group(output_data) do |target, urls|
+      source.uri = target
       urls.each do |url|
-        result = Sarif::ResultBuilder.new
-        result.message("Dead link detected: #{url} (found on #{target})")
-        result.rule_id("DEAD_LINK")
-        result.level(Sarif::Level::Warning)
-        result.location(uri: url)
-        result.related_location(uri: target, message_text: "Referenced from this page")
-        result.build(rules).to_json(json)
+        link.uri = url
+        broken.message.text = "Dead link detected: #{url} (found on #{target})"
+        broken.to_json(json)
       end
     end
   end
