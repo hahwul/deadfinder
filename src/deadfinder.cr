@@ -245,7 +245,10 @@ module Deadfinder
   # a huge sitemap index stop downloading children as soon as enough URLs are
   # in hand, instead of fetching every child and throwing the surplus away.
   private class SitemapCollector
-    getter urls = [] of String
+    def urls : Array(String)
+      @seen.to_a
+    end
+
     getter? truncated : Bool = false
 
     def initialize(@limit : Int32 = 0)
@@ -258,12 +261,11 @@ module Deadfinder
         @truncated = true unless @seen.includes?(url)
         return
       end
-      return unless @seen.add?(url)
-      @urls << url
+      @seen << url
     end
 
     def full? : Bool
-      @limit > 0 && @urls.size >= @limit
+      @limit > 0 && @seen.size >= @limit
     end
 
     def mark_truncated : Nil
