@@ -606,8 +606,10 @@ module Deadfinder
   def self.gen_output(options : Options)
     return if options.output.empty? && (options.visualize.empty? || !options.coverage)
 
+    format = options.output_format.downcase
+    needs_coverage = format != "sarif" || !options.visualize.empty?
     coverage_info : CoverageResult? = nil
-    if options.coverage && (@@coverage_data.each_value.any? { |v| v.total > 0 } || !@@dead_targets.empty?)
+    if options.coverage && needs_coverage && (@@coverage_data.each_value.any? { |v| v.total > 0 } || !@@dead_targets.empty?)
       coverage_info = calculate_coverage
     end
 
@@ -627,7 +629,6 @@ module Deadfinder
         output_data[target.scrub] = urls.map(&.scrub).uniq!
       end
       dead_targets = in_target_order(@@dead_targets).transform_keys(&.scrub)
-      format = options.output_format.downcase
 
       write_report(options.output) do |io, stdout|
         case format
@@ -638,7 +639,7 @@ module Deadfinder
         when "toml"
           generate_toml(io, output_data, dead_targets, coverage_info)
         when "sarif"
-          generate_sarif(io, output_data, dead_targets, coverage_info)
+          generate_sarif(io, output_data, dead_targets)
           io.puts if stdout
         else
           generate_json(io, output_data, dead_targets, coverage_info)
@@ -940,8 +941,7 @@ module Deadfinder
   # location so downstream tools (GitHub code scanning, editors) can link
   # back to the page on which the broken URL was found.
   private def self.generate_sarif(io : IO, output_data : Hash(String, Array(String)),
-                                  dead_targets : Hash(String, String),
-                                  coverage_info : CoverageResult?) : Nil
+                                  dead_targets : Hash(String, String)) : Nil
     log = Sarif::Builder.build do |b|
       b.run("deadfinder", Deadfinder::VERSION) do |r|
         r.information_uri("https://github.com/hahwul/deadfinder")
