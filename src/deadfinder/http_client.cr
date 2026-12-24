@@ -566,11 +566,10 @@ module Deadfinder
       seen : Set(String)? = nil
       hops = 0
 
-      policy = max_redirects > 0 ? BodyPolicy::Document : BodyPolicy::Keep
+      document = DocumentPolicy.new if max_redirects > 0
       loop do
-        response = request_once(current, options, current_headers, method, policy)
-        return {response, current} unless policy.document?
-        next_uri = redirect_destination(current, response)
+        response = request_once(current, options, current_headers, method, document || BodyPolicy::Keep)
+        next_uri = document.try &.destination
         return {response, current} unless next_uri
 
         # Stop on a redirect loop rather than burning every remaining hop.
@@ -589,20 +588,28 @@ module Deadfinder
     # The body reader and the redirect loop must agree on which responses
     # are terminal. A malformed or unsupported Location still has a body
     # that the caller may need to scan.
-    private def self.redirect_destination(current : URI, response : HTTP::Client::Response) : URI?
-      return unless response.status.redirection?
-      location = response.headers["Location"]?.try(&.strip).presence
-      return unless location
-      destination = current.resolve(location)
-      return unless destination.scheme == "http" || destination.scheme == "https"
-      destination if destination.host.presence
-    rescue
-      nil
+    private class DocumentPolicy
+      getter destination : URI?
+
+      def keep_body?(current : URI, response : HTTP::Client::Response) : Bool
+        @destination = redirect_destination(current, response)
+        @destination.nil?
+      end
+
+      private def redirect_destination(current : URI, response : HTTP::Client::Response) : URI?
+        return unless response.status.redirection?
+        location = response.headers["Location"]?.try(&.strip).presence
+        return unless location
+        destination = current.resolve(location)
+        return unless destination.scheme == "http" || destination.scheme == "https"
+        destination if destination.host.presence
+      rescue
+        nil
+      end
     end
 
     private enum BodyPolicy
       Keep
-      Document
       Discard
       Anchor
     end
@@ -623,7 +630,7 @@ module Deadfinder
     # Claims the host slot with a permit in hand so busy connections cannot
     # bunch up scheduled requests. Releases the permit before any throttle wait.
     private def self.request_once(uri : URI, options : Options,
-                                  headers : HTTP::Headers, method : String, policy : BodyPolicy = BodyPolicy::Keep) : HTTP::Client::Response
+                                  headers : HTTP::Headers, method : String, policy : BodyPolicy | DocumentPolicy = BodyPolicy::Keep) : HTTP::Client::Response
       key = origin_key(uri)
       delay = options.delay.milliseconds
       permits = Runner.permits(options.concurrency)
@@ -644,7 +651,7 @@ module Deadfinder
     end
 
     private def self.execute_request(uri : URI, options : Options, headers : HTTP::Headers,
-                                     method : String, origin : String, policy : BodyPolicy) : HTTP::Client::Response
+                                     method : String, origin : String, policy : BodyPolicy | DocumentPolicy) : HTTP::Client::Response
       # Only plain direct connections are pooled. With a proxy configured the
       # HTTPS path builds a client on top of a hand-rolled CONNECT tunnel whose
       # lifecycle this pool does not model, and the HTTP path aims every client
@@ -663,14 +670,14 @@ module Deadfinder
           host = uri.host.not_nil!
           request.headers["Host"] = (port = uri.port) ? "#{host}:#{port}" : host
         end
-        response = if policy.keep?
+        response = if policy == BodyPolicy::Keep
                      client.exec(request)
                    else
                      # Drain before returning a keep-alive client to the pool.
                      # A read error still closes the client and reaches retries.
                      client.exec(request) do |res|
-                       if (policy.anchor? && html_document?(res)) ||
-                          (policy.document? && !redirect_destination(uri, res))
+                       keep = policy.is_a?(DocumentPolicy) ? policy.keep_body?(uri, res) : policy.anchor? && html_document?(res)
+                       if keep
                          res.consume_body_io
                          res
                        else
