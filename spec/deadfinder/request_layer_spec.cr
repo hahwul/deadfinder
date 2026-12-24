@@ -347,6 +347,18 @@ describe "request layer" do
         pool.try &.close_all
       end
 
+      it "retires abandoned origins when another host checks in" do
+        pool = Deadfinder::HttpClient::ConnectionPool.new(2.milliseconds)
+        pool.checkin("stale", HTTP::Client.new("stale.test"))
+        sleep 5.milliseconds
+        pool.checkin("active", HTTP::Client.new("active.test"))
+        pool.idle_count("stale").should eq 0
+        pool.idle_count("active").should eq 1
+        pool.total_idle.should eq 1
+      ensure
+        pool.try &.close_all
+      end
+
       it "keys clients by origin" do
         pool = Deadfinder::HttpClient::ConnectionPool.new
         pool.checkin("a", HTTP::Client.new("a.example.com"))

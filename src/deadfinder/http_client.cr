@@ -115,7 +115,8 @@ module Deadfinder
 
       record Entry, client : HTTP::Client, idle_since : MonotonicTime
 
-      def initialize
+      def initialize(@max_idle_age : Time::Span = MAX_IDLE_AGE)
+        @next_sweep = HttpClient.monotonic_now + @max_idle_age
         # Per origin, oldest first: entries are appended on check-in and taken
         # from the end, so the front of each bucket is that origin's stalest
         # connection and the natural eviction candidate.
@@ -133,7 +134,7 @@ module Deadfinder
 
           # Each bucket is ordered by check-in time. If its newest entry
           # expired, the entire bucket can be closed outside the lock.
-          if HttpClient.monotonic_now - entries.last.idle_since > MAX_IDLE_AGE
+          if HttpClient.monotonic_now - entries.last.idle_since > @max_idle_age
             @idle.delete(key)
             @total -= entries.size
             entries
@@ -149,18 +150,38 @@ module Deadfinder
       end
 
       def checkin(key : String, client : HTTP::Client) : Nil
+        stale = nil
         evicted = @mutex.synchronize do
+          now = HttpClient.monotonic_now
+          if now >= @next_sweep
+            stale = expire_idle(now)
+            @next_sweep = now + @max_idle_age
+          end
           entries = (@idle[key] ||= [] of Entry)
           if entries.size >= MAX_IDLE_PER_ORIGIN
             client
           else
-            entries << Entry.new(client, HttpClient.monotonic_now)
+            entries << Entry.new(client, now)
             @total += 1
             # A single check-in can exceed the global cap by at most one.
             take_oldest if @total > MAX_IDLE_TOTAL
           end
         end
+        stale.try &.each { |old| close_quietly(old) }
         close_quietly(evicted) if evicted
+      end
+
+      # Detach expired clients under the lock, close them outside it.
+      private def expire_idle(now : MonotonicTime) : Array(HTTP::Client)
+        stale = [] of HTTP::Client
+        @idle.reject! do |_, entries|
+          while !entries.empty? && now - entries.first.idle_since > @max_idle_age
+            stale << entries.shift.client
+          end
+          entries.empty?
+        end
+        @total -= stale.size
+        stale
       end
 
       def close_all : Nil
