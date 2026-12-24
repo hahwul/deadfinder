@@ -45,26 +45,32 @@ module Deadfinder
 
     # Pull from the collection directly. A separate producer could remain
     # blocked on a full jobs channel after all the consumers had exited.
-    jobs = items.each
-    lock = Mutex.new
-    done = WaitGroup.new(workers)
-    buffer = Deadfinder::Logger.current_buffer
+    # The caller is the first worker. Each worker schedules at most one
+    # successor after finding work. On a fully cached page the caller can
+    # drain the queue before that successor starts, avoiding idle fibers.
+    group = WaitGroup.new
+    drain_jobs(items.each, Mutex.new, group, workers, block)
+    group.wait
+  end
 
-    workers.times do
-      spawn do
+  private def self.drain_jobs(jobs : Iterator(T), lock : Mutex, group : WaitGroup,
+                              workers : Int32, block : T ->) : Nil forall T
+    item = lock.synchronize { jobs.next }
+    return if item.is_a?(Iterator::Stop)
+
+    if workers > 1
+      buffer = Deadfinder::Logger.current_buffer
+      group.spawn do
         Deadfinder::Logger.with_buffer(buffer) do
-          loop do
-            item = lock.synchronize { jobs.next }
-            break if item.is_a?(Iterator::Stop)
-            run_job(item, block)
-          end
+          drain_jobs(jobs, lock, group, workers - 1, block)
         end
-      ensure
-        done.done
       end
     end
 
-    done.wait
+    until item.is_a?(Iterator::Stop)
+      run_job(item, block)
+      item = lock.synchronize { jobs.next }
+    end
   end
 
   private def self.run_job(item : T, block : T ->) : Nil forall T

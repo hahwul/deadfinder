@@ -525,6 +525,32 @@ describe Deadfinder::Runner do
       seen.should eq([{parent, buffer}, {parent, buffer}])
     end
 
+    it "fills the worker budget for blocking jobs and inherits the caller buffer" do
+      buffer = IO::Memory.new
+      ready = Channel(IO::Memory?).new(4)
+      release = Channel(Nil).new(4)
+      done = Channel(Nil).new
+      spawn do
+        Deadfinder::Logger.with_buffer(buffer) do
+          Deadfinder.each_concurrently((1..4).to_a, 4) do |_|
+            ready.send(Deadfinder::Logger.current_buffer)
+            release.receive
+          end
+        end
+        done.send(nil)
+      end
+      4.times do
+        select
+        when current = ready.receive
+          current.should be buffer
+        when timeout(2.seconds)
+          fail "worker did not start"
+        end
+      end
+      4.times { release.send(nil) }
+      done.receive
+    end
+
     it "walks a Hash as key/value pairs" do
       seen = [] of String
       Deadfinder.each_concurrently({"a" => 1, "b" => 2}, 2) { |(k, v)| seen << "#{k}#{v}" }
