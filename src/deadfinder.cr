@@ -621,6 +621,12 @@ module Deadfinder
     )
   end
 
+  private def self.report_keys(data : Hash(String, V)) : Hash(String, V) forall V
+    ordered = in_target_order(data)
+    return ordered if ordered.each_key.all?(&.valid_encoding?)
+    ordered.transform_keys(&.scrub)
+  end
+
   def self.gen_output(options : Options)
     return if options.output.empty? && (options.visualize.empty? || !options.coverage)
 
@@ -644,10 +650,10 @@ module Deadfinder
       # ponytail: two targets that differ only in their invalid bytes scrub to
       # one key and the later one wins; merge the entries if that ever matters.
       output_data = Hash(String, Array(String)).new(initial_capacity: @@output.size)
-      in_target_order(@@output).each do |target, urls|
-        output_data[target.scrub] = urls.map(&.scrub).uniq!
+      report_keys(@@output).each do |target, urls|
+        output_data[target] = urls.map(&.scrub).uniq!
       end
-      dead_targets = in_target_order(@@dead_targets).transform_keys(&.scrub)
+      dead_targets = report_keys(@@dead_targets)
 
       write_report(options.output) do |io, stdout|
         case format
