@@ -1128,6 +1128,17 @@ describe Deadfinder::Runner do
       ]
     end
 
+    it "keeps UTF-8 and embedded commas across parenthesized descriptors" do
+      target = "http://images.test/"
+      html = %(<img srcset="/한,글.png calc(1,2), /雪.png,, /end.png 2x">)
+      WebMock.stub(:get, target).to_return(body: html)
+      args = make_runner_args
+      expected = %w(한,글.png 雪.png end.png).map { |name| target + name }
+      expected.each { |url| args[:status_cache][url] = 404 }
+      Deadfinder::Runner.new.run(target, default_test_options, **args)
+      args[:output][target].sort.should eq expected.sort
+    end
+
     it "ignores an empty or whitespace-only srcset" do
       target = "http://empty.test/"
       html = %(<html><body><img srcset="   ,  , "><img src="/real.png"></body></html>)

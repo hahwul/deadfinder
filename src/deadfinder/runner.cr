@@ -610,7 +610,7 @@ module Deadfinder
         page.css(tag).each do |element|
           next unless val = element.attribute_by(attr)
           if attr == "srcset"
-            urls.concat(parse_srcset(val))
+            parse_srcset(val, urls)
           elsif !val.empty?
             urls << val
           end
@@ -627,27 +627,25 @@ module Deadfinder
     # A URL token runs to the next whitespace; if it ends with commas those are
     # the separator (`a.png, b.png`) and the candidate has no descriptor,
     # otherwise the descriptor runs to the next comma outside parentheses.
-    private def parse_srcset(value : String) : Array(String)
-      urls = [] of String
-      # Scan over chars, not the String: `String#[](Int)` is O(n) for anything
-      # that is not pure ASCII, which would make this quadratic on a srcset
-      # holding a non-ASCII path.
-      chars = value.chars
+    private def parse_srcset(value : String, urls : Array(String)) : Nil
+      # All delimiters are ASCII. Their byte offsets are UTF-8 boundaries,
+      # so even non-ASCII URLs can be copied directly from the attribute.
+      bytes = value.to_slice
       pos = 0
-      size = chars.size
+      size = bytes.size
 
       while pos < size
         # Separators between candidates: whitespace and commas alike.
-        while pos < size && (chars[pos].ascii_whitespace? || chars[pos] == ',')
+        while pos < size && (bytes[pos].chr.ascii_whitespace? || bytes[pos].chr == ',')
           pos += 1
         end
         break if pos >= size
 
         start = pos
-        while pos < size && !chars[pos].ascii_whitespace?
+        while pos < size && !bytes[pos].chr.ascii_whitespace?
           pos += 1
         end
-        url = chars[start...pos].join
+        url = value.byte_slice(start, pos - start)
 
         if url.ends_with?(',')
           url = url.rstrip(',')
@@ -657,7 +655,7 @@ module Deadfinder
           # contain commas that do not end the candidate.
           in_parens = false
           while pos < size
-            char = chars[pos]
+            char = bytes[pos].chr
             break if char == ',' && !in_parens
             in_parens = true if char == '('
             in_parens = false if char == ')'
@@ -667,8 +665,6 @@ module Deadfinder
 
         urls << url unless url.empty?
       end
-
-      urls
     end
 
     # Verifies `#fragment` targets (`--check-anchors`). This needs the response
