@@ -27,6 +27,13 @@ describe "Deadfinder.generate_url" do
     Deadfinder.generate_url("relative/path", base_url).should eq "http://example.com/base/relative/path"
   end
 
+  it "reuses a parsed base without mutating its port, path or query" do
+    base = URI.parse("https://example.com:8181/docs/index?q=1")
+    Deadfinder.generate_url("../help", base).should eq "https://example.com:8181/help"
+    Deadfinder.generate_url("?next", base).should eq "https://example.com:8181/docs/index?next"
+    base.to_s.should eq "https://example.com:8181/docs/index?q=1"
+  end
+
   it "returns nil if base_url is invalid" do
     Deadfinder.generate_url("relative/path", "://invalid").should be_nil
   end

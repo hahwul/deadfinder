@@ -241,7 +241,13 @@ module Deadfinder
       # Resolve all URLs and dedupe: distinct link nodes can resolve to the same
       # absolute URL, and each unique URL should be checked/recorded once per
       # target.
-      resolved_urls = all_links.compact_map { |node| Deadfinder.generate_url(node, base_url) }.uniq
+      # An invalid base must not prevent absolute links from being checked.
+      base = if base_url == final_url
+               final_uri
+             else
+               URI.parse(base_url) rescue base_url
+             end
+      resolved_urls = all_links.compact_map { |node| Deadfinder.generate_url(node, base) }.uniq
 
       # Fragment-only references resolve against the document base too, which
       # can be a different page. Keep local fragments that can be verified

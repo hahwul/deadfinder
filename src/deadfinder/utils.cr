@@ -51,7 +51,7 @@ module Deadfinder
     text.strip
   end
 
-  def self.generate_url(text : String, base_url : String) : String?
+  def self.generate_url(text : String, base_url : String | URI) : String?
     node = clean_link(text)
     return nil if node.empty?
     return node if node.starts_with?("http://") || node.starts_with?("https://")
@@ -70,7 +70,7 @@ module Deadfinder
     end
 
     begin
-      base_uri = URI.parse(base_url)
+      base_uri = base_url.is_a?(URI) ? base_url : URI.parse(base_url)
       return nil unless base_uri.scheme && base_uri.host
 
       resolved = base_uri.resolve(node)

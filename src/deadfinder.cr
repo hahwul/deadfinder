@@ -340,7 +340,7 @@ module Deadfinder
       # Relative <loc> values (and relative child-sitemap references) resolve
       # against the document's final location, not the address originally
       # requested.
-      base = final_uri.to_s
+      base = final_uri
       # Whitespace (and a BOM) before `<?xml` is common in generated sitemaps
       # and makes libxml2 call the whole document malformed; drop it.
       body = HttpClient.decompress_if_gzip(response.body).lchop(UTF8_BOM).lstrip
@@ -456,7 +456,7 @@ module Deadfinder
   end
 
   private def self.collect_sitemap_url(collector : SitemapCollector, raw : String,
-                                       base : String, sitemap_url : String) : Nil
+                                       base : URI, sitemap_url : String) : Nil
     text = raw.strip
     return if text.empty?
     if url = generate_url(text, base)
