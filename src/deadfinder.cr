@@ -548,7 +548,11 @@ module Deadfinder
   end
 
   def self.calculate_coverage : CoverageResult
-    coverage_summary = Hash(String, CoverageTarget).new(initial_capacity: @@coverage_data.size)
+    aggregate_coverage(include_targets: true)
+  end
+
+  private def self.aggregate_coverage(*, include_targets : Bool) : CoverageResult
+    coverage_summary = Hash(String, CoverageTarget).new(initial_capacity: include_targets ? @@coverage_data.size : 0)
     total_all_tested = 0
     total_all_dead = 0
     overall_status_counts = {} of String => Int32
@@ -567,21 +571,26 @@ module Deadfinder
     in_target_order(merged).each do |target, data|
       total = data.total
       dead = data.dead
-      status_counts = data.status_counts.dup
-      if status = @@dead_targets[target]?
+      # Chart-only output needs no target snapshots. Copy a histogram
+      # only when it will be exposed to callers or augmented below.
+      status = @@dead_targets[target]?
+      status_counts = include_targets || status ? data.status_counts.dup : data.status_counts
+      if status
         total += 1
         dead += 1
         status_counts[status] = (status_counts[status]? || 0) + 1
       end
-      coverage_percentage = total > 0 ? ((dead.to_f / total) * 100).round(2) : 0.0
+      if include_targets
+        coverage_percentage = total > 0 ? ((dead.to_f / total) * 100).round(2) : 0.0
 
-      # Scrubbed for the same reason as the report keys in `gen_output`.
-      coverage_summary[target.scrub] = CoverageTarget.new(
-        total_tested: total,
-        dead_links: dead,
-        coverage_percentage: coverage_percentage,
-        status_counts: status_counts
-      )
+        # Scrubbed for the same reason as the report keys in `gen_output`.
+        coverage_summary[target.scrub] = CoverageTarget.new(
+          total_tested: total,
+          dead_links: dead,
+          coverage_percentage: coverage_percentage,
+          status_counts: status_counts
+        )
+      end
 
       total_all_tested += total
       total_all_dead += dead
@@ -607,10 +616,11 @@ module Deadfinder
     return if options.output.empty? && (options.visualize.empty? || !options.coverage)
 
     format = options.output_format.downcase
-    needs_coverage = format != "sarif" || !options.visualize.empty?
+    include_targets = !options.output.empty? && format != "sarif"
+    needs_coverage = include_targets || !options.visualize.empty?
     coverage_info : CoverageResult? = nil
     if options.coverage && needs_coverage && (@@coverage_data.each_value.any? { |v| v.total > 0 } || !@@dead_targets.empty?)
-      coverage_info = calculate_coverage
+      coverage_info = aggregate_coverage(include_targets: include_targets)
     end
 
     unless options.output.empty?
