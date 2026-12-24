@@ -389,14 +389,9 @@ module Deadfinder
         break if collector.truncated?
       end
 
-      # Check for sitemap index (recursive sitemaps)
-      sitemap_locs = [] of String
-      doc.xpath_nodes("//*[local-name()='sitemap']/*[local-name()='loc' and namespace-uri()=namespace-uri(..)]").each do |node|
-        text = node.text.strip
-        next if text.empty?
-        sitemap_locs << text
-        break if collector.full?
-      end
+      # Keep the node set so reaching the limit in an early child avoids
+      # extracting all remaining locations in a large index.
+      sitemap_locs = doc.xpath_nodes("//*[local-name()='sitemap']/*[local-name()='loc' and namespace-uri()=namespace-uri(..)]")
 
       # Tolerate malformed sitemaps that put <loc> at the top level (no <url>
       # wrapper). Only used when *this document* matched neither a urlset nor a
@@ -404,7 +399,7 @@ module Deadfinder
       # That is judged on the node sets, not on whether the collector grew: a
       # urlset whose pages were all collected from an earlier sitemap adds
       # nothing either, and `//loc` then picked up its <image:loc> entries.
-      if url_locs.empty? && sitemap_locs.empty?
+      if url_locs.empty? && sitemap_locs.all? { |node| node.text.strip.empty? }
         top_locs = doc.xpath_nodes("/*[local-name()='loc'] | /*/*[local-name()='loc' and namespace-uri()=namespace-uri(..)]")
         top_locs.each do |node|
           collect_sitemap_url(collector, node.text, base, sitemap_url)
@@ -428,7 +423,9 @@ module Deadfinder
         Deadfinder::Logger.error "Sitemap #{sitemap_url} is not well-formed XML (#{error.message}), results may be incomplete"
       end
 
-      sitemap_locs.each do |loc|
+      sitemap_locs.each do |node|
+        loc = node.text.strip
+        next if loc.empty?
         if collector.full?
           collector.mark_truncated
           break
