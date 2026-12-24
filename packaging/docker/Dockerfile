@@ -4,7 +4,7 @@ RUN apk add --no-cache cmake make g++ git
 
 WORKDIR /build
 COPY shard.yml shard.lock ./
-RUN shards install
+RUN shards install --production
 
 COPY src/ ./src/
 RUN crystal build src/cli_main.cr -o /build/deadfinder --release --static --no-debug
