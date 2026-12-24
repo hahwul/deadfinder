@@ -185,6 +185,60 @@ module Deadfinder
             mutex : Mutex)
       Deadfinder::Logger.apply_options(options)
 
+      status, links = load_page(target, options)
+      grouped, own_anchors, own_ids = links
+
+      # At most one worker per request: with several targets in flight the
+      # fiber count is multiplied by the number of targets, and a page with
+      # three links has no use for fifty idle fibers. (Fewer workers than `-c`
+      # costs nothing: the global permit pool bounds concurrency.)
+      Deadfinder.each_concurrently(grouped, options.concurrency) do |(request, linked_urls)|
+        check_request(request, linked_urls, target, options, output, coverage_data, status_cache, mutex)
+      end
+
+      # Fragment targets are verified in a second, opt-in pass so the default
+      # path never pays for reading a response body. It reuses `grouped`, so a
+      # document that many fragments point at is still opened only once.
+      verify_anchors(target, grouped, options, output, coverage_data, status_cache, mutex) if options.check_anchors
+
+      # Same-page fragments count like any other checked link, under the status
+      # the page itself answered with, so coverage stays `total ==
+      # sum(status_counts)` with them in it.
+      unless own_anchors.empty?
+        if options.verbose && !Deadfinder::Logger.silent?
+          own_anchors.each { |url, _| Deadfinder::Logger.verbose_ok "[#{status}] #{url}" }
+        end
+        if options.coverage
+          mutex.synchronize do
+            entry = (coverage_data[target] ||= TargetCoverage.new)
+            entry.record(status.to_s, own_anchors.size, dead: false)
+          end
+        end
+      end
+      if own_ids
+        report_missing_anchors(own_ids, own_anchors, target, options, output, coverage_data, mutex)
+      end
+
+      # Log coverage summary
+      if options.coverage && !Deadfinder::Logger.silent?
+        mutex.synchronize do
+          if data = coverage_data[target]?
+            if data.total > 0
+              percentage = ((data.dead.to_f / data.total) * 100).round(2)
+              Deadfinder::Logger.sub_info "Coverage: #{data.dead}/#{data.total} URLs are dead links (#{percentage}%)"
+            end
+          end
+        end
+      end
+
+      Deadfinder::Logger.sub_complete "Task completed"
+    rescue ex
+      Deadfinder::Logger.error "[#{ex}] #{target}"
+    end
+
+    # Keep the response body off the worker's stack during link checks.
+    # An embedded caller may scan many large documents concurrently.
+    private def load_page(target : String, options : Options)
       headers = HttpClient.build_headers(options.headers, options.user_agent)
 
       uri = URI.parse(target)
@@ -214,54 +268,7 @@ module Deadfinder
         Deadfinder.record_dead_target(target, response.status_code, options)
       end
 
-      grouped, own_anchors, own_ids = prepare_links(response, final_uri, options)
-
-      # At most one worker per request: with several targets in flight the
-      # fiber count is multiplied by the number of targets, and a page with
-      # three links has no use for fifty idle fibers. (Fewer workers than `-c`
-      # costs nothing: the global permit pool bounds concurrency.)
-      Deadfinder.each_concurrently(grouped, options.concurrency) do |(request, linked_urls)|
-        check_request(request, linked_urls, target, options, output, coverage_data, status_cache, mutex)
-      end
-
-      # Fragment targets are verified in a second, opt-in pass so the default
-      # path never pays for reading a response body. It reuses `grouped`, so a
-      # document that many fragments point at is still opened only once.
-      verify_anchors(target, grouped, options, output, coverage_data, status_cache, mutex) if options.check_anchors
-
-      # Same-page fragments count like any other checked link, under the status
-      # the page itself answered with, so coverage stays `total ==
-      # sum(status_counts)` with them in it.
-      unless own_anchors.empty?
-        if options.verbose && !Deadfinder::Logger.silent?
-          own_anchors.each { |url, _| Deadfinder::Logger.verbose_ok "[#{response.status_code}] #{url}" }
-        end
-        if options.coverage
-          mutex.synchronize do
-            entry = (coverage_data[target] ||= TargetCoverage.new)
-            entry.record(response.status_code.to_s, own_anchors.size, dead: false)
-          end
-        end
-      end
-      if own_ids
-        report_missing_anchors(own_ids, own_anchors, target, options, output, coverage_data, mutex)
-      end
-
-      # Log coverage summary
-      if options.coverage && !Deadfinder::Logger.silent?
-        mutex.synchronize do
-          if data = coverage_data[target]?
-            if data.total > 0
-              percentage = ((data.dead.to_f / data.total) * 100).round(2)
-              Deadfinder::Logger.sub_info "Coverage: #{data.dead}/#{data.total} URLs are dead links (#{percentage}%)"
-            end
-          end
-        end
-      end
-
-      Deadfinder::Logger.sub_complete "Task completed"
-    rescue ex
-      Deadfinder::Logger.error "[#{ex}] #{target}"
+      {response.status_code, prepare_links(response, final_uri, options)}
     end
 
     # Keep only copied URLs and any local IDs after parsing. No Lexbor nodes
