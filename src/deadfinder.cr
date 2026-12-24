@@ -526,6 +526,12 @@ module Deadfinder
     return data if data.size < 2
     batches = @@mutex.synchronize { @@target_order.dup }
     return data if batches.empty?
+    if batches.size == 1
+      order = batches.first
+      return data if order.size < 2
+      # Sequential scans commonly produce a row for every target.
+      return data if data.size == order.size && data.each_key.with_index.all? { |key, index| key == order[index] }
+    end
 
     ordered = Hash(String, V).new(initial_capacity: data.size)
     batches.each do |order|
