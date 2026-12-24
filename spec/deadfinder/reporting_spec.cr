@@ -223,6 +223,29 @@ describe "reporting" do
     end
   end
 
+  it "keeps first dispatch order across overlapping input batches" do
+    targets = %w(http://batch.test/c http://batch.test/a http://batch.test/b)
+    targets.each { |target| WebMock.stub(:get, target).to_return(body: "plain text") }
+    # Populate the accumulators in a different order, as concurrent workers can.
+    targets.reverse_each do |target|
+      Deadfinder.output[target] = [target + "/missing"]
+      Deadfinder.coverage_data[target] = Deadfinder::TargetCoverage.new(1, 1, {"404" => 1})
+    end
+    file = File.tempfile("deadfinder-batches", ".txt")
+    [targets.first(2), targets.last(2)].each do |batch|
+      File.write(file.path, batch.join('\n'))
+      Deadfinder.run_file(file.path, default_test_options)
+    end
+    json = JSON.parse(report_for("json", coverage: true))
+    json["dead_links"].as_h.keys.should eq targets
+    json["coverage"]["targets"].as_h.keys.should eq targets
+    Deadfinder.reset_state
+    targets.reverse_each { |target| Deadfinder.output[target] = ["missing"] }
+    JSON.parse(report_for("json")).as_h.keys.should eq targets.reverse
+  ensure
+    file.try &.delete
+  end
+
   it "deduplicates after scrubbing without changing later groups or scans" do
     links = ["bad\xff", "bad\xfe", "ok", "ok"]
     Deadfinder.output["first"] = links
