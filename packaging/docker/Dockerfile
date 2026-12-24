@@ -7,7 +7,8 @@ WORKDIR /build
 COPY shard.yml shard.lock ./
 ARG TARGETARCH
 RUN --mount=type=cache,id=deadfinder-${TARGETARCH},target=/root/.cache,sharing=locked \
-    shards install --production
+    shards install --production && \
+    find lib -type d \( -name .git -o -name CMakeFiles \) -prune -exec rm -rf {} +
 
 COPY src/ ./src/
 RUN --network=none --mount=type=cache,id=deadfinder-${TARGETARCH},target=/root/.cache,sharing=locked \
