@@ -915,26 +915,26 @@ module Deadfinder
     io.puts "[coverage.targets]"
     coverage_info.targets.each do |target, data|
       key = toml_key(target)
-      io.puts "[coverage.targets.#{key}]"
-      io.puts "total_tested = #{data.total_tested}"
-      io.puts "dead_links = #{data.dead_links}"
-      io.puts "dead_link_percentage = #{data.dead_link_percentage}"
-      io.puts "coverage_percentage = #{data.coverage_percentage}"
-      io.puts "[coverage.targets.#{key}.status_counts]"
+      io << "[coverage.targets." << key << "]\n"
+      io << "total_tested = " << data.total_tested << '\n'
+      io << "dead_links = " << data.dead_links << '\n'
+      io << "dead_link_percentage = " << data.dead_link_percentage << '\n'
+      io << "coverage_percentage = " << data.coverage_percentage << '\n'
+      io << "[coverage.targets." << key << ".status_counts]\n"
       data.status_counts.each do |code, count|
-        io.puts "#{toml_key(code)} = #{count}"
+        io << toml_key(code) << " = " << count << '\n'
       end
     end
     summary = coverage_info.summary
     io.puts
     io.puts "[coverage.summary]"
-    io.puts "total_tested = #{summary.total_tested}"
-    io.puts "total_dead = #{summary.total_dead}"
-    io.puts "overall_dead_link_percentage = #{summary.overall_dead_link_percentage}"
-    io.puts "overall_coverage_percentage = #{summary.overall_coverage_percentage}"
+    io << "total_tested = " << summary.total_tested << '\n'
+    io << "total_dead = " << summary.total_dead << '\n'
+    io << "overall_dead_link_percentage = " << summary.overall_dead_link_percentage << '\n'
+    io << "overall_coverage_percentage = " << summary.overall_coverage_percentage << '\n'
     io.puts "[coverage.summary.overall_status_counts]"
     summary.overall_status_counts.each do |code, count|
-      io.puts "#{toml_key(code)} = #{count}"
+      io << toml_key(code) << " = " << count << '\n'
     end
   end
 
