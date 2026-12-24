@@ -1386,6 +1386,32 @@ describe Deadfinder::Runner do
       args[:output]["http://textfrag.test/"].should eq ["http://textfrag.test/guide#nope:~:text=hello"]
     end
 
+    it "uses the final explicit GET for fragment checks across targets" do
+      attempts = 0
+      url = "http://captured.test/doc"
+      WebMock.stub(:get, url).to_return do
+        attempts += 1
+        if attempts == 1
+          HTTP::Client::Response.new(503, body: "busy")
+        else
+          HTTP::Client::Response.new(200, body: doc, headers: HTTP::Headers{"Content-Type" => "text/html"})
+        end
+      end
+      options = default_test_options
+      options.retries = 1
+      options.check_anchors = options.coverage = true
+      options.http_method = "get"
+      args = make_runner_args
+      %w(a b).each do |path|
+        target = "http://captured.test/#{path}"
+        WebMock.stub(:get, target).to_return(body: %(<a href="/doc#install"></a><a href="/doc#absent"></a>))
+        Deadfinder::Runner.new.run(target, options, **args)
+        args[:output][target].should eq [url + "#absent"]
+        args[:coverage_data][target].status_counts.should eq({"200" => 2})
+      end
+      attempts.should eq 2
+    end
+
     it "opens the linked document once no matter how many fragments point at it" do
       requests = 0
       html = %(<html><body>

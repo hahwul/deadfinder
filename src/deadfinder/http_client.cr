@@ -629,11 +629,15 @@ module Deadfinder
     # Only a successful HTML representation can answer fragment checks.
     # Keep returning the status so callers can distinguish transient errors.
     def self.fetch_for_anchors(uri : URI, options : Options, headers : HTTP::Headers) : {Int32, String?}
-      response = request_once(uri, options, headers, "GET", BodyPolicy::Anchor)
+      response = anchor_response(uri, options, headers)
       {response.status_code, html_document?(response) ? response.body : nil}
     end
 
-    private def self.html_document?(response : HTTP::Client::Response) : Bool
+    def self.anchor_response(uri : URI, options : Options, headers : HTTP::Headers) : HTTP::Client::Response
+      request_once(uri, options, headers, "GET", BodyPolicy::Anchor)
+    end
+
+    def self.html_document?(response : HTTP::Client::Response) : Bool
       return false unless response.status.success?
       media_type = response.headers["Content-Type"]?.try { |value| value.partition(';').first.strip.downcase }
       media_type.in?("text/html", "application/xhtml+xml")

@@ -420,7 +420,7 @@ module Deadfinder
                       coverage_data : Hash(String, TargetCoverage),
                       status_cache : Hash(String, Int32),
                       mutex : Mutex) : Nil
-      status_code = resolve_status(request, status_cache, mutex, options)
+      status_code = resolve_status(request, linked_urls, status_cache, mutex, options)
       # One request, but every link that pointed at it is recorded, so
       # fragment variants are neither lost nor re-fetched.
       return if linked_urls.empty?
@@ -469,7 +469,7 @@ module Deadfinder
     # cache is process-global and never expires, so writing an intermediate
     # failure into it used to mark a URL dead for every remaining page in the
     # run on the strength of a single TCP reset.
-    private def resolve_status(url : String, status_cache : Hash(String, Int32),
+    private def resolve_status(url : String, linked_urls : Array(String), status_cache : Hash(String, Int32),
                                mutex : Mutex, options : Options) : Int32
       # Loop rather than check-once: after waiting on someone else's request the
       # cache is normally populated, but if that fiber's entry vanished without
@@ -499,7 +499,9 @@ module Deadfinder
         # channel closed, or every later requester blocks on a channel nobody
         # will ever close.
         begin
-          status = fetch_status_with_retries(url, options)
+          capture = options.check_anchors && options.http_method == HttpClient::METHOD_GET &&
+                    linked_urls.any? { |link| checkable_fragment(link) }
+          status = fetch_status_with_retries(url, options, capture)
           # Publish the result before waking the waiters, so they find it in the
           # cache rather than racing back around the loop.
           mutex.synchronize { status_cache[url] = status }
@@ -522,7 +524,7 @@ module Deadfinder
 
     # The final status of a link check, `ERROR_STATUS` when no attempt produced
     # a response.
-    private def fetch_status_with_retries(url : String, options : Options) : Int32
+    private def fetch_status_with_retries(url : String, options : Options, capture : Bool) : Int32
       # Set once an attempt has failed outright: from then on `auto` mode skips
       # the HEAD probe, so retrying an unreachable host costs one connect
       # timeout per attempt instead of two.
@@ -537,10 +539,18 @@ module Deadfinder
         return ERROR_STATUS
       end
       response, _ = with_retries(url, options) do
-        {HttpClient.check(uri, options, headers, force_get, discard_body: true), uri}
+        result = if capture
+                   HttpClient.anchor_response(uri, options, headers)
+                 else
+                   HttpClient.check(uri, options, headers, force_get, discard_body: true)
+                 end
+        {result, uri}
       rescue ex
         force_get = true
         raise ex
+      end
+      if capture && response.status.success? && !options.dead_status?(response.status_code)
+        remember_anchors(url, response)
       end
       response.status_code
     rescue
@@ -841,8 +851,21 @@ module Deadfinder
       status, body = HttpClient.fetch_for_anchors(uri, options, headers)
       return {nil, status != 429 && status < 500} unless body
 
+      {parse_ids(body), true}
+    end
+
+    # Publish before the status wakes other targets. A parsing failure
+    # leaves the ordinary anchor pass available and never changes status.
+    private def remember_anchors(url : String, response : HTTP::Client::Response) : Nil
+      ids = parse_ids(response.body) if HttpClient.html_document?(response)
+      @@shared_mutex.synchronize { @@anchor_ids[url] = ids }
+    rescue ex
+      Deadfinder::Logger.debug "Could not read anchors from #{url}: #{ex.message}"
+    end
+
+    private def parse_ids(body : String) : Set(String)
       page = Lexbor::Parser.new(body)
-      {element_ids(page), true}
+      element_ids(page)
     ensure
       page.try &.free
     end
