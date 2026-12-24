@@ -606,11 +606,11 @@ module Deadfinder
       # Keys are scrubbed last because `in_target_order` looks them up raw.
       # ponytail: two targets that differ only in their invalid bytes scrub to
       # one key and the later one wins; merge the entries if that ever matters.
-      output_data = in_target_order(@@output.transform_values(&.map(&.scrub).uniq)).transform_keys(&.scrub)
-      # Snapshot so the emitters see one consistent view, and so the `dead_targets`
-      # key can be skipped entirely when empty — existing golden files and
-      # existing consumers must be byte-identical on a run with no dead targets.
-      dead_targets = in_target_order(@@dead_targets.dup).transform_keys(&.scrub)
+      output_data = Hash(String, Array(String)).new(initial_capacity: @@output.size)
+      in_target_order(@@output).each do |target, urls|
+        output_data[target.scrub] = urls.map(&.scrub).uniq!
+      end
+      dead_targets = in_target_order(@@dead_targets).transform_keys(&.scrub)
       format = options.output_format.downcase
 
       content = case format
