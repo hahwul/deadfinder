@@ -1214,6 +1214,18 @@ describe Deadfinder::Runner do
     # The per-document id cache is run-wide; an example must not inherit it.
     before_each { Deadfinder::Runner.reset_shared_state }
 
+    it "recognizes both ID and name on anchors and ignores other names" do
+      target = "https://both.test/page"
+      html = %(<a id="a" name="b"></a><div id="c" name="d"></div>)
+      html += %(<a href="#a"></a><a href="#b"></a><a href="#c"></a><a href="#d"></a>)
+      WebMock.stub(:get, target).to_return(body: html)
+      args = make_runner_args
+      options = default_test_options
+      options.check_anchors = true
+      Deadfinder::Runner.new.run(target, options, **args)
+      args[:output][target].should eq ["#{target}#d"]
+    end
+
     it "does not check fragments unless --check-anchors is given" do
       WebMock.stub(:get, "http://anchor.test/")
         .to_return(body: %(<html><body><a href="/guide#nope">n</a></body></html>))

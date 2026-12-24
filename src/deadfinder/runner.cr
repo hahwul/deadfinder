@@ -848,10 +848,12 @@ module Deadfinder
       ids = Set(String).new
       # Pre-HTML5 documents still address sections via `<a name="install">`,
       # which browsers honor as a fragment target to this day.
-      { {"[id]", "id"}, {"a[name]", "name"} }.each do |(selector, attr)|
-        page.css(selector) do |element|
-          value = element.attribute_by(attr)
-          ids << value if value && !value.empty?
+      page.css("[id], a[name]") do |element|
+        if id = element.attribute_by("id")
+          ids << id unless id.empty?
+        end
+        if element.tag_sym == :a && (name = element.attribute_by("name"))
+          ids << name unless name.empty?
         end
       end
       ids
