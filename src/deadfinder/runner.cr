@@ -274,6 +274,15 @@ module Deadfinder
     # Keep only copied URLs and any local IDs after parsing. No Lexbor nodes
     # may escape this scope because the native document is released here.
     private def prepare_links(response : HTTP::Client::Response, final_uri : URI, options : Options)
+      # A tag cannot start without a literal '<', even in malformed HTML.
+      unless response.body.includes?('<')
+        empty = {} of String => Array(String)
+        filter_links(empty, options.match, ignore: false)
+        filter_links(empty, options.ignore, ignore: true)
+        Deadfinder::Logger.sub_info "Discovered 0 URLs on this page, nothing to check."
+        return {empty, [] of Tuple(String, String), nil}
+      end
+
       page = Lexbor::Parser.new(response.body)
       links = extract_links(page)
 
