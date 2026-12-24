@@ -439,14 +439,22 @@ module Deadfinder
     # Request-line target for `uri`: an absolute URI when talking plain HTTP to
     # a forward proxy, an origin-form path otherwise.
     def self.request_path(uri : URI, options : Options) : String
-      target = String.build do |io|
-        if proxy_configured?(options) && uri.scheme == "http"
-          io << "http://" << uri.host
-          io << ':' << uri.port if uri.port
-        end
-        io << (uri.path.presence || "/")
-        io << '?' << uri.query if uri.query
-      end
+      path = uri.path.presence || "/"
+      query = uri.query
+      target = if proxy_configured?(options) && uri.scheme == "http"
+                 String.build do |io|
+                   io << "http://" << uri.host
+                   io << ':' << uri.port if uri.port
+                   io << path
+                   io << '?' << query if query
+                 end
+               elsif query
+                 "#{path}?#{query}"
+               else
+                 path
+               end
+      return target if target.each_byte.all? { |byte| 0x21 <= byte < 0x7F }
+
       # Crystal 1.22+ rejects a request target holding raw non-ASCII or control
       # bytes (a link to `/한글.html` was never checked), so percent-encode them
       # the way a browser does. `%XX` escapes and reserved characters stay as-is.
