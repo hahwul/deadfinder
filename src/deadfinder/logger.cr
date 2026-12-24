@@ -79,11 +79,9 @@ module Deadfinder
     # output.
     def self.buffered(&)
       buffer = IO::Memory.new
-      bind_buffer(buffer)
       begin
-        yield
+        with_buffer(buffer) { yield }
       ensure
-        unbind_buffer
         flush_buffer(buffer)
       end
     end
@@ -100,20 +98,18 @@ module Deadfinder
     # parent was not buffering (single-target run), so this is a pass-through.
     def self.with_buffer(buffer : IO::Memory?, &)
       return yield if buffer.nil?
-      bind_buffer(buffer)
+      previous = @@mutex.synchronize { @@buffers.put(Fiber.current, buffer) { nil } }
       begin
         yield
       ensure
-        unbind_buffer
+        @@mutex.synchronize do
+          if previous
+            @@buffers[Fiber.current] = previous
+          else
+            @@buffers.delete(Fiber.current)
+          end
+        end
       end
-    end
-
-    private def self.bind_buffer(buffer : IO::Memory) : Nil
-      @@mutex.synchronize { @@buffers[Fiber.current] = buffer }
-    end
-
-    private def self.unbind_buffer : Nil
-      @@mutex.synchronize { @@buffers.delete(Fiber.current) }
     end
 
     private def self.flush_buffer(buffer : IO::Memory) : Nil
