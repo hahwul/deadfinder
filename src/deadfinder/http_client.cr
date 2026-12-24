@@ -241,10 +241,7 @@ module Deadfinder
 
       # Returns zero after claiming a slot, or the time until a slot may open.
       def reserve(key : String, delay : Time::Span) : Time::Span
-        # Fast path for the default configuration: with no `--delay` and no
-        # `Retry-After` ever collected there is nothing to coordinate, so a run
-        # does not pay a lock per request. `@penalized` is only ever flipped on,
-        # and a stale `true` merely routes through the (correct) slow path.
+        # With no delay or outstanding penalties, skip the clock and lock.
         return Time::Span.zero if delay <= Time::Span.zero && !@penalized
 
         @mutex.synchronize do
@@ -257,6 +254,7 @@ module Deadfinder
             prune_expired(now)
           else
             @next_slot.delete(key)
+            @penalized = false if @next_slot.empty?
           end
           Time::Span.zero
         end
@@ -292,7 +290,7 @@ module Deadfinder
 
       def reset : Nil
         @mutex.synchronize do
-          @next_slot = {} of String => MonotonicTime unless @next_slot.empty?
+          @next_slot = {} of String => MonotonicTime
           @until_sweep = SWEEP_INTERVAL
           @penalized = false
         end
