@@ -154,6 +154,18 @@ describe Deadfinder::UrlPatternMatcher do
   describe "regex caching" do
     before_each { Deadfinder::UrlPatternMatcher.clear_cache }
 
+    it "revalidates evicted filters and never caches rejected patterns" do
+      80.times do |i|
+        Deadfinder::UrlPatternMatcher.match?("page#{i}", "^page#{i}$").should be_true
+      end
+      Deadfinder::UrlPatternMatcher.match?("page0", "^page0$").should be_true
+      2.times do
+        expect_raises(Deadfinder::UrlPatternMatcher::UnsafePatternError) do
+          Deadfinder::UrlPatternMatcher.validate!("(a+)+")
+        end
+      end
+    end
+
     it "reuses the compiled regex across calls with the same pattern" do
       pattern = "example"
       Deadfinder::UrlPatternMatcher.match?("http://example.com", pattern)
