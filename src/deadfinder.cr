@@ -585,29 +585,31 @@ module Deadfinder
   end
 
   def self.gen_output(options : Options)
-    # Dedupe per-target URLs so a page that references the same link twice
-    # (or is scanned more than once) never lists it twice in the report.
-    #
-    # Every URL is scrubbed on its way into the report: an input line or a
-    # redirect `Location` can carry bytes that are not valid UTF-8 (a Latin-1
-    # `é`), which crashed the YAML and TOML emitters and left the other formats
-    # writing a file strict parsers reject. A valid string comes back untouched.
-    # Keys are scrubbed last because `in_target_order` looks them up raw.
-    # ponytail: two targets that differ only in their invalid bytes scrub to
-    # one key and the later one wins; merge the entries if that ever matters.
-    output_data = in_target_order(@@output.transform_values(&.map(&.scrub).uniq)).transform_keys(&.scrub)
-    # Snapshot so the emitters see one consistent view, and so the `dead_targets`
-    # key can be skipped entirely when empty — existing golden files and
-    # existing consumers must be byte-identical on a run with no dead targets.
-    dead_targets = in_target_order(@@dead_targets.dup).transform_keys(&.scrub)
-    format = options.output_format.downcase
+    return if options.output.empty? && (options.visualize.empty? || !options.coverage)
 
     coverage_info : CoverageResult? = nil
-    if options.coverage && (@@coverage_data.values.any? { |v| v.total > 0 } || !dead_targets.empty?)
+    if options.coverage && (@@coverage_data.each_value.any? { |v| v.total > 0 } || !@@dead_targets.empty?)
       coverage_info = calculate_coverage
     end
 
     unless options.output.empty?
+      # Dedupe per-target URLs so a page that references the same link twice
+      # (or is scanned more than once) never lists it twice in the report.
+      #
+      # Every URL is scrubbed on its way into the report: an input line or a
+      # redirect `Location` can carry bytes that are not valid UTF-8 (a Latin-1
+      # `é`), which crashed the YAML and TOML emitters and left the other formats
+      # writing a file strict parsers reject. A valid string comes back untouched.
+      # Keys are scrubbed last because `in_target_order` looks them up raw.
+      # ponytail: two targets that differ only in their invalid bytes scrub to
+      # one key and the later one wins; merge the entries if that ever matters.
+      output_data = in_target_order(@@output.transform_values(&.map(&.scrub).uniq)).transform_keys(&.scrub)
+      # Snapshot so the emitters see one consistent view, and so the `dead_targets`
+      # key can be skipped entirely when empty — existing golden files and
+      # existing consumers must be byte-identical on a run with no dead targets.
+      dead_targets = in_target_order(@@dead_targets.dup).transform_keys(&.scrub)
+      format = options.output_format.downcase
+
       content = case format
                 when "yaml", "yml"
                   generate_yaml(output_data, dead_targets, coverage_info)
