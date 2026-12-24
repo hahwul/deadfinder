@@ -517,7 +517,7 @@ module Deadfinder
                    method : String = "GET") : {HTTP::Client::Response, URI}
       current = uri
       current_headers = headers
-      seen = Set(String).new
+      seen : Set(String)? = nil
       hops = 0
 
       loop do
@@ -539,8 +539,10 @@ module Deadfinder
         return {response, current} unless next_uri.host.presence
 
         # Stop on a redirect loop rather than burning every remaining hop.
-        seen << current.to_s
-        raise RedirectError.new("redirect loop at #{next_uri}") if seen.includes?(next_uri.to_s)
+        seen ||= Set{current.to_s}
+        unless seen.add?(next_uri.to_s)
+          raise RedirectError.new("redirect loop at #{next_uri}")
+        end
         raise RedirectError.new("too many redirects (more than #{max_redirects})") if hops >= max_redirects
 
         current_headers = strip_cross_origin_headers(current_headers, current, next_uri)
