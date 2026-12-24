@@ -85,7 +85,7 @@ jobs:
 
       - name: Build release binary
         run: |
-          shards install
+          shards install --production
           OPENSSL_PREFIX="$(brew --prefix openssl@3)"
           export PKG_CONFIG_PATH="${OPENSSL_PREFIX}/lib/pkgconfig"
           crystal build src/cli_main.cr -o deadfinder --release --no-debug
