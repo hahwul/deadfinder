@@ -273,6 +273,17 @@ describe "reporting" do
       results.map { |r| r["ruleId"].as_s }.should contain "DEAD_TARGET"
     end
 
+    it "keeps streamed SARIF rule indices and related locations in order" do
+      target = "https://example.test"
+      Deadfinder.dead_targets[target] = "404"
+      Deadfinder.output[target] = [target + "/1", target + "/2"]
+      report = report_for("sarif", coverage: true)
+      report.should eq report_for("sarif")
+      results = JSON.parse(report)["runs"][0]["results"].as_a
+      results.map(&.["ruleIndex"].as_i).should eq [1, 0, 0]
+      results.last["relatedLocations"][0]["physicalLocation"]["artifactLocation"]["uri"].as_s.should eq target
+    end
+
     it "declares no DEAD_TARGET rule in SARIF when nothing is dead" do
       Deadfinder.output["http://example.com"] = ["http://example.com/dead"]
 

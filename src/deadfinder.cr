@@ -966,31 +966,56 @@ module Deadfinder
             help_uri: "https://github.com/hahwul/deadfinder",
             level: Sarif::Level::Error,
           )
-
-          dead_targets.each do |target, status|
-            r.result do |rb|
-              rb.message("Dead target: #{target} (#{status})")
-              rb.rule_id("DEAD_TARGET")
-              rb.level(Sarif::Level::Error)
-              rb.location(uri: target)
-            end
-          end
         end
+      end
+    end
 
-        output_data.each do |target, urls|
-          urls.each do |url|
-            r.result do |rb|
-              rb.message("Dead link detected: #{url} (found on #{target})")
-              rb.rule_id("DEAD_LINK")
-              rb.level(Sarif::Level::Warning)
-              rb.location(uri: url)
-              rb.related_location(uri: target, message_text: "Referenced from this page")
+    # Keep the shard's rule metadata and result serialization, but avoid
+    # retaining a graph of locations and messages for every finding.
+    tool = log.runs.first.tool
+    rules = tool.driver.rules.not_nil!
+    JSON.build(io, indent: "  ") do |json|
+      json.object do
+        json.field "version", log.version
+        json.field "$schema", log.schema
+        json.field "runs" do
+          json.array do
+            json.object do
+              json.field "tool", tool
+              # The shard omits results entirely for a clean run.
+              if !dead_targets.empty? || output_data.any? { |_, urls| !urls.empty? }
+                json.field "results" do
+                  json.array { sarif_results(json, rules, output_data, dead_targets) }
+                end
+              end
             end
           end
         end
       end
     end
-    log.to_pretty_json(io)
+  end
+
+  private def self.sarif_results(json : JSON::Builder, rules, output_data, dead_targets) : Nil
+    dead_targets.each do |target, status|
+      result = Sarif::ResultBuilder.new
+      result.message("Dead target: #{target} (#{status})")
+      result.rule_id("DEAD_TARGET")
+      result.level(Sarif::Level::Error)
+      result.location(uri: target)
+      result.build(rules).to_json(json)
+    end
+
+    output_data.each do |target, urls|
+      urls.each do |url|
+        result = Sarif::ResultBuilder.new
+        result.message("Dead link detected: #{url} (found on #{target})")
+        result.rule_id("DEAD_LINK")
+        result.level(Sarif::Level::Warning)
+        result.location(uri: url)
+        result.related_location(uri: target, message_text: "Referenced from this page")
+        result.build(rules).to_json(json)
+      end
+    end
   end
 
   private def self.toml_key(key : String) : String
