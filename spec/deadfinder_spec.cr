@@ -854,6 +854,27 @@ describe Deadfinder do
       Deadfinder.output.should be_empty
     end
 
+    it "validates text beyond the limit without leaking partial targets" do
+      root = "https://text.test"
+      WebMock.stub(:get, root).to_return(body: "#{root}/one\n#{root}/two\ninvalid\n")
+      options = default_test_options
+      options.limit = 1
+      Deadfinder.run_sitemap(root, options)
+      Deadfinder.dead_targets.should eq({root => "error"})
+    end
+
+    it "counts only distinct new pages across plain sitemap children" do
+      root = "https://batch.test"
+      WebMock.stub(:get, root).to_return(body: %(<sitemapindex><sitemap><loc>/first</loc></sitemap><sitemap><loc>/second</loc></sitemap></sitemapindex>))
+      WebMock.stub(:get, root + "/first").to_return(body: "#{root}/one\n#{root}/one\n")
+      WebMock.stub(:get, root + "/second").to_return(body: "#{root}/one\n HTTPS://batch.test/two \n#{root}/three\n")
+      %w(one two three).each { |path| WebMock.stub(:get, "#{root}/#{path}").to_return(status: 404) }
+      options = default_test_options
+      options.limit = 2
+      Deadfinder.run_sitemap(root, options)
+      Deadfinder.dead_targets.keys.should eq [root + "/one", root + "/two"]
+    end
+
     it "scans a plain-text sitemap, one URL per line" do
       sitemap = "http://sm-text.test/sitemap.txt"
       WebMock.stub(:get, sitemap)

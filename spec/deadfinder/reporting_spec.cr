@@ -223,6 +223,43 @@ describe "reporting" do
     end
   end
 
+  it "keeps first dispatch order across overlapping input batches" do
+    targets = %w(http://batch.test/c http://batch.test/a http://batch.test/b)
+    targets.each { |target| WebMock.stub(:get, target).to_return(body: "plain text") }
+    # Populate the accumulators in a different order, as concurrent workers can.
+    targets.reverse_each do |target|
+      Deadfinder.output[target] = [target + "/missing"]
+      Deadfinder.coverage_data[target] = Deadfinder::TargetCoverage.new(1, 1, {"404" => 1})
+    end
+    file = File.tempfile("deadfinder-batches", ".txt")
+    [targets.first(2), targets.last(2)].each do |batch|
+      File.write(file.path, batch.join('\n'))
+      Deadfinder.run_file(file.path, default_test_options)
+    end
+    json = JSON.parse(report_for("json", coverage: true))
+    json["dead_links"].as_h.keys.should eq targets
+    json["coverage"]["targets"].as_h.keys.should eq targets
+    Deadfinder.reset_state
+    targets.reverse_each { |target| Deadfinder.output[target] = ["missing"] }
+    JSON.parse(report_for("json")).as_h.keys.should eq targets.reverse
+  ensure
+    file.try &.delete
+  end
+
+  it "deduplicates after scrubbing without changing later groups or scans" do
+    links = ["bad\xff", "bad\xfe", "ok", "ok"]
+    Deadfinder.output["first"] = links
+    Deadfinder.output["empty"] = [] of String
+    Deadfinder.output["last"] = ["ok"]
+    2.times do
+      json = JSON.parse(report_for("json"))
+      json["first"].as_a.map(&.as_s).should eq ["bad�", "ok"]
+      json["empty"].as_a.should be_empty
+      json["last"].as_a.map(&.as_s).should eq ["ok"]
+    end
+    links.should eq ["bad\xff", "bad\xfe", "ok", "ok"]
+  end
+
   describe "dead_targets in the output" do
     it "is absent from JSON when nothing is dead" do
       json = JSON.parse(report_for("json"))
@@ -298,6 +335,23 @@ describe "reporting" do
       results.map { |r| r["ruleId"].as_s }.should contain "DEAD_TARGET"
     end
 
+    it "refreshes every SARIF message, location and source between groups" do
+      targets = %w(https://one.test https://two.test)
+      targets.each_with_index do |page, index|
+        Deadfinder.dead_targets[page] = (404 + index).to_s
+        Deadfinder.output[page] = [page + "/broken"]
+      end
+      results = JSON.parse(report_for("sarif"))["runs"][0]["results"].as_a
+      targets.each_with_index do |page, index|
+        results[index]["message"]["text"].as_s.should eq "Dead target: #{page} (#{404 + index})"
+        results[index]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"].as_s.should eq page
+        link = results[index + 2]
+        link["locations"][0]["physicalLocation"]["artifactLocation"]["uri"].as_s.should eq page + "/broken"
+        link["relatedLocations"][0]["physicalLocation"]["artifactLocation"]["uri"].as_s.should eq page
+        link["message"]["text"].as_s.should eq "Dead link detected: #{page}/broken (found on #{page})"
+      end
+    end
+
     it "keeps streamed SARIF rule indices and related locations in order" do
       target = "https://example.test"
       Deadfinder.dead_targets[target] = "404"
@@ -317,6 +371,11 @@ describe "reporting" do
       rules.should contain "DEAD_LINK"
       rules.should_not contain "DEAD_TARGET"
     end
+  end
+
+  it "preserves nonstandard numeric status labels" do
+    Deadfinder.record_dead_target("http://odd.test", 999, default_test_options)
+    Deadfinder.calculate_coverage.summary.overall_status_counts.should eq({"999" => 1})
   end
 
   describe "dead targets in coverage accounting" do
@@ -352,6 +411,16 @@ describe "reporting" do
 
       json = JSON.parse(report_for("json", coverage: true))
       json["coverage"]["summary"]["total_tested"].as_i.should eq 1
+    end
+
+    it "keeps public coverage snapshots independent for healthy pages" do
+      counts = {"200" => 2}
+      Deadfinder.coverage_data["page"] = Deadfinder::TargetCoverage.new(2, 0, counts)
+      snapshot = Deadfinder.calculate_coverage
+      counts["200"] = 3
+      snapshot.targets["page"].status_counts["200"].should eq 2
+      snapshot.targets["page"].status_counts.clear
+      counts["200"].should eq 3
     end
 
     it "isolates the merged histogram from both the scan and later reports" do

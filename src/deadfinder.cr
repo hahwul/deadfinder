@@ -55,7 +55,7 @@ module Deadfinder
   # Targets finish out of order once several are scanned at once, so the report
   # would otherwise be keyed in whatever order results happened to land in;
   # this restores the requested order at serialization time.
-  @@target_order = [] of String
+  @@target_order = [] of Array(String)
   # Set once the run could not read its input or write its report or chart.
   # Library code must not `exit` (embedded callers and the specs expect
   # `run_*` to return), so it records the failure here and the CLI turns it
@@ -131,7 +131,7 @@ module Deadfinder
   def self.record_dead_target(target : String, status : Int32, options : Options) : Nil
     connection_error = status == Runner::ERROR_STATUS
     return unless connection_error || options.dead_status?(status)
-    label = connection_error ? "error" : status.to_s
+    label = Runner.status_label(status)
     @@mutex.synchronize { @@dead_targets[target] = label }
   end
 
@@ -171,7 +171,6 @@ module Deadfinder
   #     drains a huge list (or a live stream) first — and, because only real
   #     targets are counted, blank/comment lines can't eat into the limit
   def self.read_targets(io : IO, limit : Int32) : Array(String)
-    targets = [] of String
     seen = Set(String).new
     invalid = 0
     first_line = true
@@ -198,15 +197,14 @@ module Deadfinder
         next
       end
 
-      targets << line
-      break if limit > 0 && targets.size >= limit
+      break if limit > 0 && seen.size >= limit
     end
 
     if invalid > MAX_INVALID_TARGET_REPORTS
       Deadfinder::Logger.error "Skipped #{invalid} invalid targets in total"
     end
 
-    targets
+    seen.to_a
   end
 
   def self.run_url(url : String, options : Options)
@@ -247,7 +245,10 @@ module Deadfinder
   # a huge sitemap index stop downloading children as soon as enough URLs are
   # in hand, instead of fetching every child and throwing the surplus away.
   private class SitemapCollector
-    getter urls = [] of String
+    def urls : Array(String)
+      @seen.to_a
+    end
+
     getter? truncated : Bool = false
 
     def initialize(@limit : Int32 = 0)
@@ -260,12 +261,39 @@ module Deadfinder
         @truncated = true unless @seen.includes?(url)
         return
       end
-      return unless @seen.add?(url)
-      @urls << url
+      @seen << url
+    end
+
+    # A later invalid line must still send the entire document to the XML
+    # parser. Stage unique destinations until validation succeeds, keeping
+    # at most the unused portion of the limit. Adopt the set for a root
+    # text sitemap instead of copying its entries a second time.
+    def collect_text(body : String, base : URI) : Bool
+      pending = Set(String).new
+      truncated = false
+      body.each_line do |line|
+        next if line.blank? || pending.includes?(line)
+        return false unless Deadfinder.http_target?(line)
+        next if truncated
+        next unless url = Deadfinder.generate_url(line, base)
+        next if @seen.includes?(url)
+        if @limit > 0 && @seen.size + pending.size >= @limit
+          truncated = !pending.includes?(url)
+        else
+          pending << url
+        end
+      end
+      if @seen.empty?
+        @seen = pending
+      else
+        @seen.concat(pending)
+      end
+      @truncated ||= truncated
+      true
     end
 
     def full? : Bool
-      @limit > 0 && @urls.size >= @limit
+      @limit > 0 && @seen.size >= @limit
     end
 
     def mark_truncated : Nil
@@ -349,13 +377,7 @@ module Deadfinder
       # line. It is no XML document, so it would otherwise be reported dead.
       # A minified XML document can be one very large line. Avoid parsing
       # that whole line as a URI and constructing a diagnostic for it.
-      if !body.empty? && !body.starts_with?('<') && body.each_line.all? { |line| line.blank? || http_target?(line) }
-        body.each_line do |line|
-          collect_sitemap_url(collector, line, base, sitemap_url) unless line.blank?
-          break if collector.truncated?
-        end
-        return
-      end
+      return if !body.empty? && !body.starts_with?('<') && collector.collect_text(body, base)
 
       doc = XML.parse(body)
 
@@ -389,14 +411,9 @@ module Deadfinder
         break if collector.truncated?
       end
 
-      # Check for sitemap index (recursive sitemaps)
-      sitemap_locs = [] of String
-      doc.xpath_nodes("//*[local-name()='sitemap']/*[local-name()='loc' and namespace-uri()=namespace-uri(..)]").each do |node|
-        text = node.text.strip
-        next if text.empty?
-        sitemap_locs << text
-        break if collector.full?
-      end
+      # Keep the node set so reaching the limit in an early child avoids
+      # extracting all remaining locations in a large index.
+      sitemap_locs = doc.xpath_nodes("//*[local-name()='sitemap']/*[local-name()='loc' and namespace-uri()=namespace-uri(..)]")
 
       # Tolerate malformed sitemaps that put <loc> at the top level (no <url>
       # wrapper). Only used when *this document* matched neither a urlset nor a
@@ -404,7 +421,7 @@ module Deadfinder
       # That is judged on the node sets, not on whether the collector grew: a
       # urlset whose pages were all collected from an earlier sitemap adds
       # nothing either, and `//loc` then picked up its <image:loc> entries.
-      if url_locs.empty? && sitemap_locs.empty?
+      if url_locs.empty? && sitemap_locs.all? { |node| node.text.strip.empty? }
         top_locs = doc.xpath_nodes("/*[local-name()='loc'] | /*/*[local-name()='loc' and namespace-uri()=namespace-uri(..)]")
         top_locs.each do |node|
           collect_sitemap_url(collector, node.text, base, sitemap_url)
@@ -428,7 +445,9 @@ module Deadfinder
         Deadfinder::Logger.error "Sitemap #{sitemap_url} is not well-formed XML (#{error.message}), results may be incomplete"
       end
 
-      sitemap_locs.each do |loc|
+      sitemap_locs.each do |node|
+        loc = node.text.strip
+        next if loc.empty?
         if collector.full?
           collector.mark_truncated
           break
@@ -492,7 +511,8 @@ module Deadfinder
   # trips first. Total network pressure is unchanged — `Runner` hands out a
   # global budget of `-c` in-flight requests however many targets are running.
   private def self.run_targets(targets : Array(String), options : Options, app : Runner) : Nil
-    @@mutex.synchronize { @@target_order.concat(targets) }
+    # These private input arrays are never mutated after dispatch.
+    @@mutex.synchronize { @@target_order << targets }
 
     # One target in flight: run it inline and leave the log stream alone, so
     # output is byte-for-byte what it has always been and still streams line by
@@ -526,16 +546,22 @@ module Deadfinder
   # its existing position at the end.
   private def self.in_target_order(data : Hash(String, V)) : Hash(String, V) forall V
     return data if data.size < 2
-    order = @@mutex.synchronize do
-      return data if @@target_order.size < 2
-      @@target_order.dup
+    batches = @@mutex.synchronize { @@target_order.dup }
+    return data if batches.empty?
+    if batches.size == 1
+      order = batches.first
+      return data if order.size < 2
+      # Sequential scans commonly produce a row for every target.
+      return data if data.size == order.size && data.each_key.with_index.all? { |key, index| key == order[index] }
     end
 
     ordered = Hash(String, V).new(initial_capacity: data.size)
-    order.each do |target|
-      if value = data[target]?
-        ordered[target] = value
-        return ordered if ordered.size == data.size
+    batches.each do |order|
+      order.each do |target|
+        if value = data[target]?
+          ordered[target] = value
+          return ordered if ordered.size == data.size
+        end
       end
     end
     data.each { |key, value| ordered[key] = value unless ordered.has_key?(key) }
@@ -548,11 +574,10 @@ module Deadfinder
   end
 
   def self.calculate_coverage : CoverageResult
-    aggregate_coverage(include_targets: true)
+    aggregate_coverage(include_targets: true, snapshot: true)
   end
 
-  private def self.aggregate_coverage(*, include_targets : Bool) : CoverageResult
-    coverage_summary = Hash(String, CoverageTarget).new(initial_capacity: include_targets ? @@coverage_data.size : 0)
+  private def self.aggregate_coverage(*, include_targets : Bool, snapshot : Bool = false) : CoverageResult
     total_all_tested = 0
     total_all_dead = 0
     overall_status_counts = {} of String => Int32
@@ -564,17 +589,23 @@ module Deadfinder
     # every TargetCoverage. Entries in the shallow copy stay read-only.
     merged = @@coverage_data
     unless @@dead_targets.empty?
-      merged = merged.dup
-      @@dead_targets.each_key { |target| merged[target] ||= TargetCoverage.new }
+      # Missing rows all have the same read-only zero counts.
+      empty = TargetCoverage.new
+      @@dead_targets.each_key do |target|
+        next if merged.has_key?(target)
+        merged = merged.dup if merged.same?(@@coverage_data)
+        merged[target] = empty
+      end
     end
 
+    coverage_summary = Hash(String, CoverageTarget).new(initial_capacity: include_targets ? merged.size : 0)
     in_target_order(merged).each do |target, data|
       total = data.total
       dead = data.dead
-      # Chart-only output needs no target snapshots. Copy a histogram
-      # only when it will be exposed to callers or augmented below.
+      # Report writers read the completed scan synchronously. Only public
+      # snapshots and augmented rows need their own mutable histogram.
       status = @@dead_targets[target]?
-      status_counts = include_targets || status ? data.status_counts.dup : data.status_counts
+      status_counts = snapshot || status ? data.status_counts.dup : data.status_counts
       if status
         total += 1
         dead += 1
@@ -612,6 +643,12 @@ module Deadfinder
     )
   end
 
+  private def self.report_keys(data : Hash(String, V)) : Hash(String, V) forall V
+    ordered = in_target_order(data)
+    return ordered if ordered.each_key.all?(&.valid_encoding?)
+    ordered.transform_keys(&.scrub)
+  end
+
   def self.gen_output(options : Options)
     return if options.output.empty? && (options.visualize.empty? || !options.coverage)
 
@@ -634,11 +671,8 @@ module Deadfinder
       # Keys are scrubbed last because `in_target_order` looks them up raw.
       # ponytail: two targets that differ only in their invalid bytes scrub to
       # one key and the later one wins; merge the entries if that ever matters.
-      output_data = Hash(String, Array(String)).new(initial_capacity: @@output.size)
-      in_target_order(@@output).each do |target, urls|
-        output_data[target.scrub] = urls.map(&.scrub).uniq!
-      end
-      dead_targets = in_target_order(@@dead_targets).transform_keys(&.scrub)
+      output_data = report_keys(@@output)
+      dead_targets = report_keys(@@dead_targets)
 
       write_report(options.output) do |io, stdout|
         case format
@@ -685,6 +719,17 @@ module Deadfinder
     io_error "Failed to write output file #{path}: #{ex.message}" unless path == STDOUT_FILENAME
   end
 
+  # Writers consume each group immediately. Retain at most one extra
+  # page of URLs and never mutate the scan or leak the scratch array.
+  private def self.each_report_group(output_data : Hash(String, Array(String)), &)
+    scratch = [] of String
+    output_data.each do |target, urls|
+      scratch.clear
+      urls.each { |url| scratch << url.scrub }
+      yield target, scratch.uniq!
+    end
+  end
+
   private def self.generate_json(io : IO, output_data : Hash(String, Array(String)),
                                  dead_targets : Hash(String, String),
                                  coverage_info : CoverageResult?) : Nil
@@ -704,7 +749,7 @@ module Deadfinder
   end
 
   private def self.links_to_json(json : JSON::Builder, output_data : Hash(String, Array(String)))
-    output_data.each do |target, urls|
+    each_report_group(output_data) do |target, urls|
       json.field target do
         json.array { urls.each { |url| json.string url } }
       end
@@ -833,7 +878,7 @@ module Deadfinder
   end
 
   private def self.links_to_yaml(yaml : YAML::Builder, output_data : Hash(String, Array(String)))
-    output_data.each do |target, urls|
+    each_report_group(output_data) do |target, urls|
       yaml.scalar target
       yaml.sequence { urls.each { |url| yaml.scalar url } }
     end
@@ -859,7 +904,7 @@ module Deadfinder
                                 coverage_info : CoverageResult?) : Nil
     CSV.build(io) do |csv|
       csv.row "target", "url"
-      output_data.each do |target, urls|
+      each_report_group(output_data) do |target, urls|
         urls.each { |url| csv.row target, url }
       end
 
@@ -898,8 +943,8 @@ module Deadfinder
                                  dead_targets : Hash(String, String),
                                  coverage_info : CoverageResult?) : Nil
     io.puts "[dead_links]" if coverage_info
-    output_data.each do |target, urls|
-      io << toml_key(target) << " = ["
+    each_report_group(output_data) do |target, urls|
+      write_toml_key(io, target) << " = ["
       urls.each_with_index do |url, i|
         io << ", " unless i.zero?
         io << '"' << toml_escape(url) << '"'
@@ -912,7 +957,7 @@ module Deadfinder
       io.puts if coverage_info || !output_data.empty?
       io.puts "[dead_targets]"
       dead_targets.each do |target, status|
-        io << toml_key(target) << " = \"" << toml_escape(status) << "\"\n"
+        write_toml_key(io, target) << " = \"" << toml_escape(status) << "\"\n"
       end
     end
 
@@ -924,15 +969,16 @@ module Deadfinder
     io.puts
     io.puts "[coverage.targets]"
     coverage_info.targets.each do |target, data|
-      key = toml_key(target)
-      io << "[coverage.targets." << key << "]\n"
+      io << "[coverage.targets."
+      write_toml_key(io, target) << "]\n"
       io << "total_tested = " << data.total_tested << '\n'
       io << "dead_links = " << data.dead_links << '\n'
       io << "dead_link_percentage = " << data.dead_link_percentage << '\n'
       io << "coverage_percentage = " << data.coverage_percentage << '\n'
-      io << "[coverage.targets." << key << ".status_counts]\n"
+      io << "[coverage.targets."
+      write_toml_key(io, target) << ".status_counts]\n"
       data.status_counts.each do |code, count|
-        io << toml_key(code) << " = " << count << '\n'
+        write_toml_key(io, code) << " = " << count << '\n'
       end
     end
     summary = coverage_info.summary
@@ -944,7 +990,7 @@ module Deadfinder
     io << "overall_coverage_percentage = " << summary.overall_coverage_percentage << '\n'
     io.puts "[coverage.summary.overall_status_counts]"
     summary.overall_status_counts.each do |code, count|
-      io << toml_key(code) << " = " << count << '\n'
+      write_toml_key(io, code) << " = " << count << '\n'
     end
   end
 
@@ -1007,35 +1053,55 @@ module Deadfinder
     end
   end
 
+  private def self.sarif_location(artifact : Sarif::ArtifactLocation, message : String? = nil) : Sarif::Location
+    Sarif::Location.new(
+      physical_location: Sarif::PhysicalLocation.new(artifact_location: artifact),
+      message: message.try { |text| Sarif::Message.new(text: text) }
+    )
+  end
+
   private def self.sarif_results(json : JSON::Builder, rules, output_data, dead_targets) : Nil
-    dead_targets.each do |target, status|
-      result = Sarif::ResultBuilder.new
-      result.message("Dead target: #{target} (#{status})")
-      result.rule_id("DEAD_TARGET")
-      result.level(Sarif::Level::Error)
-      result.location(uri: target)
-      result.build(rules).to_json(json)
+    # Serialization is synchronous. Each rule can reuse its own result
+    # and location objects, updating only the URIs and message text.
+    unless dead_targets.empty?
+      page = Sarif::ArtifactLocation.new
+      failed = Sarif::Result.new(
+        message: Sarif::Message.new, level: Sarif::Level::Error,
+        rule_id: "DEAD_TARGET", rule_index: rules.index { |rule| rule.id == "DEAD_TARGET" },
+        locations: [sarif_location(page)]
+      )
+      dead_targets.each do |target, status|
+        page.uri = target
+        failed.message.text = "Dead target: #{target} (#{status})"
+        failed.to_json(json)
+      end
     end
 
-    output_data.each do |target, urls|
+    return if output_data.empty?
+    link = Sarif::ArtifactLocation.new
+    source = Sarif::ArtifactLocation.new
+    broken = Sarif::Result.new(
+      message: Sarif::Message.new, level: Sarif::Level::Warning,
+      rule_id: "DEAD_LINK", rule_index: rules.index { |rule| rule.id == "DEAD_LINK" },
+      locations: [sarif_location(link)],
+      related_locations: [sarif_location(source, "Referenced from this page")]
+    )
+    each_report_group(output_data) do |target, urls|
+      source.uri = target
       urls.each do |url|
-        result = Sarif::ResultBuilder.new
-        result.message("Dead link detected: #{url} (found on #{target})")
-        result.rule_id("DEAD_LINK")
-        result.level(Sarif::Level::Warning)
-        result.location(uri: url)
-        result.related_location(uri: target, message_text: "Referenced from this page")
-        result.build(rules).to_json(json)
+        link.uri = url
+        broken.message.text = "Dead link detected: #{url} (found on #{target})"
+        broken.to_json(json)
       end
     end
   end
 
-  private def self.toml_key(key : String) : String
+  private def self.write_toml_key(io : IO, key : String) : IO
     # TOML keys with special chars need quoting
     if !key.empty? && key.each_byte.all? { |byte| byte.chr.ascii_alphanumeric? || byte == '_'.ord || byte == '-'.ord }
-      key
+      io << key
     else
-      "\"#{toml_escape(key)}\""
+      io << '"' << toml_escape(key) << '"'
     end
   end
 

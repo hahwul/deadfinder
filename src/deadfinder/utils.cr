@@ -30,6 +30,10 @@ module Deadfinder
     trimmed = url.strip
     return "empty URL" if trimmed.empty?
 
+    # Only the diagnostic path needs to distinguish a missing scheme
+    # from an unsupported one. Both supported schemes start with h.
+    return "invalid URL" unless explain || trimmed.starts_with?('h') || trimmed.starts_with?('H')
+
     uri = begin
       URI.parse(trimmed)
     rescue ex

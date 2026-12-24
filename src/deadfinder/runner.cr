@@ -102,7 +102,7 @@ module Deadfinder
     }
 
     ALL_SELECTORS = LINK_SELECTORS.merge(SRCSET_SELECTORS)
-    private LINK_TAGS     = ALL_SELECTORS.values.map(&.first).uniq.join(", ")
+    private LINK_TAGS     = (ALL_SELECTORS.values.map(&.first).uniq << "base").join(", ")
     private BY_TAG        = ALL_SELECTORS.group_by do |_, (tag, _)|
       Lexbor::Utils::TagConverter.string_to_id(tag)
     end
@@ -116,6 +116,15 @@ module Deadfinder
     # (connection refused, timeout, TLS failure, …). Real HTTP status codes are
     # always >= 0, so -1 unambiguously marks a connection error.
     ERROR_STATUS = -1
+
+    # Share immutable labels for known statuses without retaining arbitrary
+    # nonstandard codes supplied by servers or embedded callers.
+    private STATUS_LABELS = HTTP::Status.values.to_h { |status| {status.code, status.code.to_s} }
+
+    def self.status_label(status : Int32) : String
+      return "error" if status == ERROR_STATUS
+      STATUS_LABELS[status]? || status.to_s
+    end
 
     # Global cap on concurrent HTTP requests, shared by every target in flight.
     # Target-level concurrency multiplies the number of fibers that *want* to
@@ -211,7 +220,7 @@ module Deadfinder
         if options.coverage
           mutex.synchronize do
             entry = (coverage_data[target] ||= TargetCoverage.new)
-            entry.record(status.to_s, own_anchors.size, dead: false)
+            entry.record(Runner.status_label(status), own_anchors.size, dead: false)
           end
         end
       end
@@ -274,18 +283,34 @@ module Deadfinder
     # Keep only copied URLs and any local IDs after parsing. No Lexbor nodes
     # may escape this scope because the native document is released here.
     private def prepare_links(response : HTTP::Client::Response, final_uri : URI, options : Options)
+      # A tag cannot start without a literal '<', even in malformed HTML.
+      unless response.body.includes?('<')
+        empty = {} of String => Array(String)
+        filter_links(empty, options.match, ignore: false)
+        filter_links(empty, options.ignore, ignore: true)
+        Deadfinder::Logger.sub_info "Discovered 0 URLs on this page, nothing to check."
+        return {empty, [] of Tuple(String, String), nil}
+      end
+
       page = Lexbor::Parser.new(response.body)
-      links = extract_links(page)
+      links, base_href = extract_links(page)
 
       filter_links(links, options.match, ignore: false)
       filter_links(links, options.ignore, ignore: true)
 
       all_links = Set(String).new
-      links.each_value { |urls| all_links.concat(urls) }
+      # Discovery and logging follow selector order, independent of the DOM.
+      ALL_SELECTORS.each_key do |type|
+        if urls = links[type]?
+          all_links.concat(urls)
+        end
+      end
       unless Deadfinder::Logger.silent?
         total_links_count = all_links.size
-        link_info = links.compact_map { |type, urls|
-          "#{type}:#{urls.size}" if urls.size > 0
+        link_info = ALL_SELECTORS.keys.compact_map { |type|
+          if (urls = links[type]?) && !urls.empty?
+            "#{type}:#{urls.size}"
+          end
         }.join(" / ")
         if link_info.empty?
           # Say so explicitly: silence here used to be indistinguishable from a
@@ -299,28 +324,14 @@ module Deadfinder
       # Relative links resolve against `<base href>` when the document declares
       # one, and otherwise against the URL the page was *finally* served from
       # (which differs from `target` whenever the request was redirected).
-      final_url = final_uri.to_s
-      base_url = document_base(page, final_url)
-
-      # Resolve all URLs and dedupe: distinct link nodes can resolve to the same
-      # absolute URL, and each unique URL should be checked/recorded once per
-      # target.
+      base_url = base_href.try { |href| Deadfinder.generate_url(href, final_uri) }
       # An invalid base must not prevent absolute links from being checked.
-      base = if base_url == final_url
-               final_uri
-             else
+      base = if base_url
                URI.parse(base_url) rescue base_url
+             else
+               final_uri
              end
-      resolved_urls = Set(String).new
       fragments = [] of String if options.check_anchors
-      all_links.each do |raw|
-        node = Deadfinder.clean_link(raw)
-        if node.starts_with?('#')
-          fragments.try &.push(node)
-        elsif url = Deadfinder.resolve_link(node, base)
-          resolved_urls << url
-        end
-      end
 
       # Fragment-only references resolve against the document base too, which
       # can be a different page. Keep local fragments that can be verified
@@ -328,8 +339,9 @@ module Deadfinder
       own_document : String? = nil
       own_request : String? = nil
       if fragments
+        final_url = final_uri.to_s
         final_document = document_url(final_url)
-        doc_url = base_url == final_url ? final_document : document_url(base_url)
+        doc_url = base_url ? document_url(base_url) : final_document
         verifiable = response.status.success? && !options.dead_status?(response.status_code)
         if verifiable
           own_document = final_document
@@ -344,12 +356,26 @@ module Deadfinder
       # targets are handled by the in-flight registry in `resolve_status`.
       grouped = {} of String => Array(String)
       own_anchors = [] of Tuple(String, String)
-      resolved_urls.each do |url|
+      variants = Set(String).new
+      all_links.each do |raw|
+        node = Deadfinder.clean_link(raw)
+        if node.starts_with?('#')
+          fragments.try &.push(node)
+          next
+        end
+        next unless url = Deadfinder.resolve_link(node, base)
         request = request_url(url)
-        if (request == own_document || request == own_request) && (fragment = checkable_fragment(url))
-          own_anchors << {url, fragment}
-        else
-          (grouped[request] ||= [] of String) << url
+        if request == url
+          # The group key deduplicates ordinary links. A bare URL that
+          # follows a fragment belongs later in the same group, once.
+          urls = grouped[request] ||= [url]
+          urls << url if urls.first != url && variants.add?(url)
+        elsif variants.add?(url)
+          if (request == own_document || request == own_request) && (fragment = checkable_fragment(url))
+            own_anchors << {url, fragment}
+          else
+            (grouped[request] ||= [] of String) << url
+          end
         end
       end
 
@@ -359,7 +385,7 @@ module Deadfinder
       if fragments && doc_url
         fragments.each do |node|
           url = doc_url + node
-          next unless resolved_urls.add?(url)
+          next unless variants.add?(url)
           if doc_url == final_document
             if own_document && (fragment = checkable_fragment(node))
               own_anchors << {url, fragment}
@@ -401,7 +427,7 @@ module Deadfinder
         (output[target] ||= [] of String).concat(linked_urls) if dead
         if options.coverage
           entry = (coverage_data[target] ||= TargetCoverage.new)
-          entry.record(failed ? "error" : status_code.to_s, linked_urls.size, dead: dead)
+          entry.record(Runner.status_label(status_code), linked_urls.size, dead: dead)
         end
       end
     rescue ex
@@ -603,18 +629,6 @@ module Deadfinder
       uri.to_s
     end
 
-    # Honors `<base href>` (the first one wins, per the HTML spec) so relative
-    # links on pages that declare a document base resolve the way a browser
-    # would instead of against the page URL.
-    private def document_base(page : Lexbor::Parser, page_url : String) : String
-      page.css("base") do |element|
-        href = element.attribute_by("href")
-        next unless href
-        return Deadfinder.generate_url(href, page_url) || page_url
-      end
-      page_url
-    end
-
     private def filter_links(links : Hash(String, Array(String)), pattern : String, *, ignore : Bool) : Nil
       return if pattern.empty?
       name = ignore ? "Ignore" : "Match"
@@ -631,21 +645,28 @@ module Deadfinder
       Deadfinder::Logger.error "Invalid #{ignore ? "ignore" : "match"} pattern: #{ex.message}"
     end
 
-    private def extract_links(page : Lexbor::Parser) : Hash(String, Array(String))
-      # Keep the original type order even when tags occur in another order.
-      links = ALL_SELECTORS.transform_values { [] of String }
+    private def extract_links(page : Lexbor::Parser)
+      links = {} of String => Array(String)
+      base_href = nil
       page.css(LINK_TAGS) do |element|
-        BY_TAG[element.tag_id].each do |type, (_, attr)|
+        tag = element.tag_id
+        if tag == Lexbor::Lib::TagIdT::LXB_TAG_BASE
+          # The first href wins, including an empty value.
+          base_href ||= element.attribute_by("href")
+          next
+        end
+        BY_TAG[tag].each do |type, (_, attr)|
           next unless val = element.attribute_by(attr)
-          urls = links[type]
+          next if val.empty?
+          urls = links[type] ||= [] of String
           if attr == "srcset"
             parse_srcset(val, urls)
-          elsif !val.empty?
+          else
             urls << val
           end
         end
       end
-      links
+      {links, base_href}
     end
 
     # Expands a `srcset` attribute into its candidate URLs, following the HTML
@@ -673,10 +694,11 @@ module Deadfinder
         while pos < size && !bytes[pos].chr.ascii_whitespace?
           pos += 1
         end
-        url = value.byte_slice(start, pos - start)
-
-        if url.ends_with?(',')
-          url = url.rstrip(',')
+        finish = pos
+        if bytes[finish - 1] == ','.ord
+          while finish > start && bytes[finish - 1] == ','.ord
+            finish -= 1
+          end
         else
           # Skip this candidate's descriptor. Parentheses are tracked because
           # the grammar allows a parenthesised descriptor whose contents may
@@ -691,7 +713,7 @@ module Deadfinder
           end
         end
 
-        urls << url unless url.empty?
+        urls << value.byte_slice(start, finish - start) if finish > start
       end
     end
 
@@ -831,10 +853,12 @@ module Deadfinder
       ids = Set(String).new
       # Pre-HTML5 documents still address sections via `<a name="install">`,
       # which browsers honor as a fragment target to this day.
-      { {"[id]", "id"}, {"a[name]", "name"} }.each do |(selector, attr)|
-        page.css(selector) do |element|
-          value = element.attribute_by(attr)
-          ids << value if value && !value.empty?
+      page.css("[id], a[name]") do |element|
+        if id = element.attribute_by("id")
+          ids << id unless id.empty?
+        end
+        if element.tag_sym == :a && (name = element.attribute_by("name"))
+          ids << name unless name.empty?
         end
       end
       ids

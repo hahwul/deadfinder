@@ -154,6 +154,43 @@ describe Deadfinder::Logger do
       sink.to_s.should contain "http://worker.test/gone"
     end
 
+    it "emits identical bytes for direct and buffered lines" do
+      original = Deadfinder::Logger.sink
+      direct = IO::Memory.new
+      Deadfinder::Logger.sink = direct
+      Deadfinder::Logger.target "example"
+      Deadfinder::Logger.found "missing"
+      buffered = IO::Memory.new
+      Deadfinder::Logger.sink = buffered
+      Deadfinder::Logger.buffered do
+        Deadfinder::Logger.target "example"
+        Deadfinder::Logger.found "missing"
+      end
+      buffered.to_s.should eq direct.to_s
+      buffered.to_s.lines.size.should eq 2
+    ensure
+      Deadfinder::Logger.sink = original if original
+    end
+
+    it "restores the parent buffer when a nested scope fails" do
+      outer = IO::Memory.new
+      inner = IO::Memory.new
+      Deadfinder::Logger.silent = false
+      Deadfinder::Logger.with_buffer(outer) do
+        expect_raises(Exception, "interrupted") do
+          Deadfinder::Logger.with_buffer(inner) do
+            Deadfinder::Logger.info "inner"
+            raise "interrupted"
+          end
+        end
+        Deadfinder::Logger.info "outer"
+      end
+      outer.to_s.should contain "outer"
+      outer.to_s.should_not contain "inner"
+      inner.to_s.should contain "inner"
+      Deadfinder::Logger.current_buffer.should be_nil
+    end
+
     it "releases the sink again on the way out" do
       Deadfinder::Logger.current_buffer.should be_nil
       Deadfinder::Logger.with_buffer(IO::Memory.new) do

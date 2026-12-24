@@ -4,6 +4,21 @@ describe Deadfinder::Runner do
   before_each { WebMock.reset }
 
   describe "#run" do
+    it "deduplicates absolute and relative aliases in either fragment order" do
+      target = "https://order.test"
+      html = %(<a href="/a#x"></a><a href="/a"></a><img src="#{target}/a"><img src="#{target}/a#x">)
+      html += %(<a href="/b"></a><a href="/b#y"></a><img src="#{target}/b"><img src="#{target}/b#y">)
+      WebMock.stub(:get, target).to_return(body: html)
+      args = make_runner_args
+      options = default_test_options
+      options.concurrency = 1
+      options.coverage = true
+      %w(a b).each { |path| args[:status_cache]["#{target}/#{path}"] = 404 }
+      Deadfinder::Runner.new.run(target, options, **args)
+      args[:output][target].should eq ["/a#x", "/a", "/b", "/b#y"].map { |path| target + path }
+      args[:coverage_data][target].total.should eq 4
+    end
+
     it "finds broken links (404)" do
       target = "http://example.com"
       html = <<-HTML
@@ -1198,6 +1213,18 @@ describe Deadfinder::Runner do
 
     # The per-document id cache is run-wide; an example must not inherit it.
     before_each { Deadfinder::Runner.reset_shared_state }
+
+    it "recognizes both ID and name on anchors and ignores other names" do
+      target = "https://both.test/page"
+      html = %(<a id="a" name="b"></a><div id="c" name="d"></div>)
+      html += %(<a href="#a"></a><a href="#b"></a><a href="#c"></a><a href="#d"></a>)
+      WebMock.stub(:get, target).to_return(body: html)
+      args = make_runner_args
+      options = default_test_options
+      options.check_anchors = true
+      Deadfinder::Runner.new.run(target, options, **args)
+      args[:output][target].should eq ["#{target}#d"]
+    end
 
     it "does not check fragments unless --check-anchors is given" do
       WebMock.stub(:get, "http://anchor.test/")
