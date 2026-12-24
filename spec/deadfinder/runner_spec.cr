@@ -504,6 +504,15 @@ describe Deadfinder::Runner do
       seen.sort.should eq ["a1", "b2"]
     end
 
+    it "finishes the queue when every worker hits an exception" do
+      completed = [] of Int32
+      Deadfinder.each_concurrently((1..100).to_a, 2) do |item|
+        raise "bad item" if item <= 2
+        completed << item
+      end
+      completed.sort.should eq((3..100).to_a)
+    end
+
     it "still returns when the block raises" do
       done = Channel(Nil).new
       spawn do

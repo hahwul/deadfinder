@@ -28,8 +28,8 @@ module Deadfinder
 
   # Runs `block` over `items` (an Array or Hash; never nil items) on at most
   # `limit` fibers and returns once every item has been handled. The block
-  # should rescue its own failures: a worker that raises stops taking items,
-  # though the `ensure` still lets the run finish instead of hanging.
+  # should handle expected failures. Unexpected callback errors are logged
+  # per job so that later items are not stranded.
   #
   # Workers log on the caller's behalf, so they inherit its log buffer (nil
   # unless several targets are being scanned at once) and their lines land
@@ -38,27 +38,29 @@ module Deadfinder
     workers = Math.min(Math.max(limit, 1), items.size)
     return if workers < 1
 
-    jobs = Channel(T).new(workers)
+    # Pull from the collection directly. A separate producer could remain
+    # blocked on a full jobs channel after all the consumers had exited.
+    jobs = items.each
+    lock = Mutex.new
     done = Channel(Nil).new(workers)
     buffer = Deadfinder::Logger.current_buffer
 
     workers.times do
       spawn do
         Deadfinder::Logger.with_buffer(buffer) do
-          until (item = jobs.receive?).nil?
-            block.call(item)
+          loop do
+            item = lock.synchronize { jobs.next }
+            break if item.is_a?(Iterator::Stop)
+            begin
+              block.call(item)
+            rescue ex
+              Deadfinder::Logger.error "Worker failed: #{ex}"
+            end
           end
         end
       ensure
         done.send(nil)
       end
-    end
-
-    # A feeder fiber rather than a channel big enough for every item: a
-    # sitemap can carry hundreds of thousands of URLs.
-    spawn do
-      items.each { |item| jobs.send(item) }
-      jobs.close
     end
 
     workers.times { done.receive }
