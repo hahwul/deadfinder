@@ -515,8 +515,8 @@ module Deadfinder
     # the last attempt still could not produce a response.
     def fetch_document(uri : URI, options : Options,
                        headers : HTTP::Headers) : {HTTP::Client::Response, URI}
-      with_retries(uri.to_s, options) do
-        HttpClient.fetch(uri, options, headers, HttpClient::MAX_REDIRECTS)
+      with_retries(uri.to_s, options) do |retry_pending|
+        HttpClient.fetch(uri, options, headers, HttpClient::MAX_REDIRECTS, retry_pending: retry_pending)
       end
     end
 
@@ -549,7 +549,7 @@ module Deadfinder
     # holding one while waiting would let a handful of retrying fibers idle the
     # entire `-c` budget and stall every other link in the run.
     private def with_retries(url : String, options : Options,
-                             & : -> {HTTP::Client::Response, URI}) : {HTTP::Client::Response, URI}
+                             & : Bool -> {HTTP::Client::Response, URI}) : {HTTP::Client::Response, URI}
       attempts = Math.max(options.retries, 0).to_i64 + 1
       attempt = 1_i64
 
@@ -558,10 +558,10 @@ module Deadfinder
         retry_after : Time::Span? = nil
 
         begin
-          result = yield
+          result = yield attempt < attempts
           response = result.first
           status = response.status_code
-          return result if attempt >= attempts || !transient?(status)
+          return result if attempt >= attempts || !HttpClient.transient_status?(status)
           # `Retry-After` is only meaningful on the statuses that define it;
           # reading it elsewhere would let an unrelated header stretch the
           # backoff.
@@ -588,14 +588,6 @@ module Deadfinder
 
         attempt += 1
       end
-    end
-
-    # Conditions worth another attempt: the request never produced a status, the
-    # server said "too many requests", or it reported a server-side fault. A 404
-    # — or any other 4xx — is a definitive answer about the link and is never
-    # retried, so a genuinely dead link still costs exactly one request.
-    private def transient?(status : Int32) : Bool
-      status == ERROR_STATUS || status == 429 || (status >= 500 && status <= 599)
     end
 
     # Exponential backoff with +/-`RETRY_JITTER` jitter, raised to the server's

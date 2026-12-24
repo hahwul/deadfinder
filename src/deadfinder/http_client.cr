@@ -560,13 +560,13 @@ module Deadfinder
     # against the address the user originally typed.
     def self.fetch(uri : URI, options : Options, headers : HTTP::Headers,
                    max_redirects : Int32 = 0,
-                   method : String = "GET") : {HTTP::Client::Response, URI}
+                   method : String = "GET", *, retry_pending : Bool = false) : {HTTP::Client::Response, URI}
       current = uri
       current_headers = headers
       seen : Set(String)? = nil
       hops = 0
 
-      document = DocumentPolicy.new if max_redirects > 0
+      document = DocumentPolicy.new(retry_pending) if max_redirects > 0
       loop do
         response = request_once(current, options, current_headers, method, document || BodyPolicy::Keep)
         next_uri = document.try &.destination
@@ -591,8 +591,12 @@ module Deadfinder
     private class DocumentPolicy
       getter destination : URI?
 
+      def initialize(@retry_pending : Bool)
+      end
+
       def keep_body?(current : URI, response : HTTP::Client::Response) : Bool
         @destination = redirect_destination(current, response)
+        return false if @retry_pending && HttpClient.transient_status?(response.status_code)
         @destination.nil?
       end
 
@@ -606,6 +610,11 @@ module Deadfinder
       rescue
         nil
       end
+    end
+
+    # Keep the streaming decision and the retry loop on the same policy.
+    def self.transient_status?(status : Int32) : Bool
+      status == 429 || (500..599).includes?(status)
     end
 
     private enum BodyPolicy

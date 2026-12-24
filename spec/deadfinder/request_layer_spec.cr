@@ -707,6 +707,22 @@ describe "request layer" do
       final_uri.should eq destination
     end
 
+    it "keeps the final error page for scanning after draining earlier failures" do
+      target = "http://still-busy.test/"
+      attempts = 0
+      WebMock.stub(:get, target).to_return do
+        attempts += 1
+        HTTP::Client::Response.new(503, body: %(<a href="/attempt-#{attempts}">link</a>))
+      end
+      options = default_test_options
+      options.retries = 1
+      args = make_runner_args
+      args[:status_cache][target + "attempt-2"] = 404
+      Deadfinder::Runner.new.run(target, options, **args)
+      attempts.should eq 2
+      args[:output][target].should eq [target + "attempt-2"]
+    end
+
     it "retries a target page whose connection failed" do
       target = "http://reset-target.test/"
       calls = 0
