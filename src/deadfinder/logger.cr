@@ -127,6 +127,10 @@ module Deadfinder
       end
     end
 
+    def self.debug(& : -> String)
+      debug(yield) if debug? && !silent?
+    end
+
     def self.debug(text : String)
       log("\u2740 ", text, :yellow) if debug?
     end

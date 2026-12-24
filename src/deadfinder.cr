@@ -491,7 +491,7 @@ module Deadfinder
     if url = generate_url(text, base)
       collector.add(url)
     else
-      Deadfinder::Logger.debug "Skipping unusable sitemap entry #{text.inspect} in #{sitemap_url}"
+      Deadfinder::Logger.debug { "Skipping unusable sitemap entry #{text.inspect} in #{sitemap_url}" }
     end
   end
 

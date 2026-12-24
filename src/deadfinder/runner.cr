@@ -601,7 +601,7 @@ module Deadfinder
         end
 
         wait = retry_delay(attempt, retry_after, options)
-        Deadfinder::Logger.debug "Retrying #{url} in #{wait.total_milliseconds.round}ms (attempt #{attempt + 1}/#{attempts}, last status #{status})"
+        Deadfinder::Logger.debug { "Retrying #{url} in #{wait.total_milliseconds.round}ms (attempt #{attempt + 1}/#{attempts}, last status #{status})" }
         sleep wait
 
         attempt += 1
@@ -863,7 +863,7 @@ module Deadfinder
       ids = parse_ids(response.body) if HttpClient.html_document?(response)
       @@shared_mutex.synchronize { @@anchor_ids[url] = ids }
     rescue ex
-      Deadfinder::Logger.debug "Could not read anchors from #{url}: #{ex.message}"
+      Deadfinder::Logger.debug { "Could not read anchors from #{url}: #{ex.message}" }
     end
 
     # An HTML response with no tags is verifiable but has no anchors.

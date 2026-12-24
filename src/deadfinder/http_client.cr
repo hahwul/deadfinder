@@ -535,7 +535,7 @@ module Deadfinder
                       (ex.is_a?(IO::TimeoutError) && ex.message.try(&.downcase) == "connect timed out")
           # Anything else told us nothing about the *link*, only about HEAD, so
           # this is not yet a failure to report.
-          Deadfinder::Logger.debug "HEAD failed for #{uri} (#{ex.message}); confirming with GET"
+          Deadfinder::Logger.debug { "HEAD failed for #{uri} (#{ex.message}); confirming with GET" }
           nil
         end
 
@@ -742,7 +742,7 @@ module Deadfinder
           gz.gets_to_end
         end
       rescue ex
-        Deadfinder::Logger.debug "Gzip decompression failed: #{ex.message}"
+        Deadfinder::Logger.debug { "Gzip decompression failed: #{ex.message}" }
         body
       end
     end

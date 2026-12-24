@@ -215,6 +215,15 @@ describe Deadfinder::Logger do
     end
   end
 
+  it "skips debug formatting unless the message can be logged" do
+    calls = 0
+    Deadfinder::Logger.debug { (calls += 1).to_s }
+    Deadfinder::Logger.silent = true
+    Deadfinder::Logger.debug = true
+    Deadfinder::Logger.debug { (calls += 1).to_s }
+    calls.should eq 0
+  end
+
   describe "output suppression in silent mode" do
     it "does not output when silent" do
       Deadfinder::Logger.silent = true
