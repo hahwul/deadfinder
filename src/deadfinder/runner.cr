@@ -37,6 +37,10 @@ module Deadfinder
   def self.each_concurrently(items : Enumerable(T), limit : Int32, &block : T ->) : Nil forall T
     workers = Math.min(Math.max(limit, 1), items.size)
     return if workers < 1
+    if workers == 1
+      items.each { |item| run_job(item, block) }
+      return
+    end
 
     # Pull from the collection directly. A separate producer could remain
     # blocked on a full jobs channel after all the consumers had exited.
@@ -51,11 +55,7 @@ module Deadfinder
           loop do
             item = lock.synchronize { jobs.next }
             break if item.is_a?(Iterator::Stop)
-            begin
-              block.call(item)
-            rescue ex
-              Deadfinder::Logger.error "Worker failed: #{ex}"
-            end
+            run_job(item, block)
           end
         end
       ensure
@@ -64,6 +64,12 @@ module Deadfinder
     end
 
     workers.times { done.receive }
+  end
+
+  private def self.run_job(item : T, block : T ->) : Nil forall T
+    block.call(item)
+  rescue ex
+    Deadfinder::Logger.error "Worker failed: #{ex}"
   end
 
   class Runner

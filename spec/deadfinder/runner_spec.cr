@@ -498,6 +498,18 @@ describe Deadfinder::Runner do
       called.should be_false
     end
 
+    it "processes a single-worker queue in the caller with its log buffer" do
+      parent = Fiber.current
+      buffer = IO::Memory.new
+      seen = [] of Tuple(Fiber, IO::Memory?)
+      Deadfinder::Logger.with_buffer(buffer) do
+        Deadfinder.each_concurrently([1, 2], 1) do |_|
+          seen << {Fiber.current, Deadfinder::Logger.current_buffer}
+        end
+      end
+      seen.should eq([{parent, buffer}, {parent, buffer}])
+    end
+
     it "walks a Hash as key/value pairs" do
       seen = [] of String
       Deadfinder.each_concurrently({"a" => 1, "b" => 2}, 2) { |(k, v)| seen << "#{k}#{v}" }
