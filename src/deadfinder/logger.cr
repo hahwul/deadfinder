@@ -98,7 +98,11 @@ module Deadfinder
     # parent was not buffering (single-target run), so this is a pass-through.
     def self.with_buffer(buffer : IO::Memory?, &)
       return yield if buffer.nil?
-      previous = @@mutex.synchronize { @@buffers.put(Fiber.current, buffer) { nil } }
+      previous = @@mutex.synchronize do
+        parent = @@buffers[Fiber.current]?
+        @@buffers[Fiber.current] = buffer
+        parent
+      end
       begin
         yield
       ensure
