@@ -1069,6 +1069,11 @@ describe Deadfinder::RequestPermits do
     inflight.should eq 0
   end
 
+  it "uses a large configured limit without reserving one slot per permit" do
+    permits = Deadfinder::RequestPermits.new(Int32::MAX)
+    permits.acquire { permits.acquire { 42 } }.should eq 42
+  end
+
   it "clamps a non-positive size to one" do
     Deadfinder::RequestPermits.new(0).size.should eq 1
     Deadfinder::RequestPermits.new(-5).size.should eq 1

@@ -4,25 +4,27 @@ require "uri"
 require "lexbor"
 
 module Deadfinder
-  # Counting semaphore over a buffered channel: a slot is taken by sending
-  # (which blocks once `size` are outstanding) and given back by receiving.
-  # No fiber ever holds a slot while waiting on anything else — not on another
-  # fiber's in-flight request, not on a second slot — so the pool cannot
-  # deadlock no matter how many targets pile up behind it.
+  # Keep a counter instead of preallocating a channel slot for every
+  # requested permit. A negative balance counts blocked borrowers. Each
+  # release with a waiter hands over exactly one slot outside the mutex.
   class RequestPermits
     getter size : Int32
 
     def initialize(size : Int32)
-      @size = size < 1 ? 1 : size
-      @slots = Channel(Nil).new(@size)
+      @size = Math.max(size, 1)
+      @available = @size
+      @mutex = Mutex.new
+      @handoff = Channel(Nil).new
     end
 
     def acquire(&)
-      @slots.send(nil)
+      wait = @mutex.synchronize { (@available -= 1) < 0 }
+      @handoff.receive if wait
       begin
         yield
       ensure
-        @slots.receive
+        wake = @mutex.synchronize { (@available += 1) <= 0 }
+        @handoff.send(nil) if wake
       end
     end
   end
