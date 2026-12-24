@@ -354,6 +354,16 @@ describe "reporting" do
       json["coverage"]["summary"]["total_tested"].as_i.should eq 1
     end
 
+    it "keeps public coverage snapshots independent for healthy pages" do
+      counts = {"200" => 2}
+      Deadfinder.coverage_data["page"] = Deadfinder::TargetCoverage.new(2, 0, counts)
+      snapshot = Deadfinder.calculate_coverage
+      counts["200"] = 3
+      snapshot.targets["page"].status_counts["200"].should eq 2
+      snapshot.targets["page"].status_counts.clear
+      counts["200"].should eq 3
+    end
+
     it "isolates the merged histogram from both the scan and later reports" do
       target = "http://gone.test"
       counts = {"404" => 1}

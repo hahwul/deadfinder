@@ -552,10 +552,10 @@ module Deadfinder
   end
 
   def self.calculate_coverage : CoverageResult
-    aggregate_coverage(include_targets: true)
+    aggregate_coverage(include_targets: true, snapshot: true)
   end
 
-  private def self.aggregate_coverage(*, include_targets : Bool) : CoverageResult
+  private def self.aggregate_coverage(*, include_targets : Bool, snapshot : Bool = false) : CoverageResult
     coverage_summary = Hash(String, CoverageTarget).new(initial_capacity: include_targets ? @@coverage_data.size : 0)
     total_all_tested = 0
     total_all_dead = 0
@@ -575,10 +575,10 @@ module Deadfinder
     in_target_order(merged).each do |target, data|
       total = data.total
       dead = data.dead
-      # Chart-only output needs no target snapshots. Copy a histogram
-      # only when it will be exposed to callers or augmented below.
+      # Report writers read the completed scan synchronously. Only public
+      # snapshots and augmented rows need their own mutable histogram.
       status = @@dead_targets[target]?
-      status_counts = include_targets || status ? data.status_counts.dup : data.status_counts
+      status_counts = snapshot || status ? data.status_counts.dup : data.status_counts
       if status
         total += 1
         dead += 1
