@@ -1,3 +1,4 @@
+require "file_utils"
 require "../spec_helper"
 
 # Covers the CI-facing half of the reporting surface: the `--fail-on-dead`
@@ -388,6 +389,22 @@ describe "reporting" do
   end
 
   describe "-o - streams the report to STDOUT" do
+    %w(json sarif csv yaml yml toml).each do |format|
+      it "streams the same #{format} bytes as a file, with a final newline" do
+        Deadfinder.output["https://example.test"] = ["https://example.test/한글", "https://example.test/한글"]
+        Deadfinder.coverage_data["https://example.test"] = Deadfinder::TargetCoverage.new(1, 1, {"404" => 1})
+        expected = report_for(format, coverage: true)
+        sink = IO::Memory.new
+        Deadfinder.report_sink = sink
+        options = default_test_options
+        options.output = "-"
+        options.output_format = format
+        options.coverage = true
+        Deadfinder.gen_output(options)
+        sink.to_s.should eq(expected.chomp + "\n")
+      end
+    end
+
     it "writes the report to the report sink instead of a file named `-`" do
       Deadfinder.output["http://example.com"] = ["http://example.com/dead"]
       sink = IO::Memory.new

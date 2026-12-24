@@ -613,28 +613,20 @@ module Deadfinder
       dead_targets = in_target_order(@@dead_targets).transform_keys(&.scrub)
       format = options.output_format.downcase
 
-      content = case format
-                when "yaml", "yml"
-                  generate_yaml(output_data, dead_targets, coverage_info)
-                when "csv"
-                  generate_csv(output_data, dead_targets, coverage_info)
-                when "toml"
-                  generate_toml(output_data, dead_targets, coverage_info)
-                when "sarif"
-                  generate_sarif(output_data, dead_targets, coverage_info)
-                else
-                  generate_json(output_data, dead_targets, coverage_info)
-                end
-      if options.output == STDOUT_FILENAME
-        write_report_to_stdout(content)
-      else
-        # A bad --output path (missing parent dir, no write permission, a path
-        # that is actually a directory, …) would otherwise raise after the whole
-        # scan has run and crash with a stack trace. Degrade to a clear message.
-        begin
-          File.write(options.output, content)
-        rescue ex : IO::Error
-          io_error "Failed to write output file #{options.output}: #{ex.message}"
+      write_report(options.output) do |io, stdout|
+        case format
+        when "yaml", "yml"
+          generate_yaml(io, output_data, dead_targets, coverage_info)
+        when "csv"
+          generate_csv(io, output_data, dead_targets, coverage_info)
+        when "toml"
+          io << generate_toml(output_data, dead_targets, coverage_info)
+        when "sarif"
+          generate_sarif(io, output_data, dead_targets, coverage_info)
+          io.puts if stdout
+        else
+          generate_json(io, output_data, dead_targets, coverage_info)
+          io.puts if stdout
         end
       end
     end
@@ -652,25 +644,24 @@ module Deadfinder
     end
   end
 
-  # `-o -` streams the report on STDOUT. Logs have already been moved to STDERR
-  # (see `Logger.apply_options`) so the two never interleave. The trailing
-  # newline is added when the format didn't supply one so the stream ends on a
-  # line boundary for `jq`/`yq`. A broken pipe (`... -o - | head`) is swallowed
-  # for the same reason the logger swallows it: it must not crash the run.
-  private def self.write_report_to_stdout(content : String) : Nil
-    io = report_sink
-    begin
-      io.print content
-      io.print '\n' unless content.ends_with?('\n')
+  # Only JSON and SARIF need an extra newline on stdout. Preserve the file
+  # formats and tolerate a consumer closing the pipe early.
+  private def self.write_report(path : String, &) : Nil
+    if path == STDOUT_FILENAME
+      io = report_sink
+      yield io, true
       io.flush
-    rescue IO::Error
+    else
+      File.open(path, "w") { |file| yield file, false }
     end
+  rescue ex : IO::Error
+    io_error "Failed to write output file #{path}: #{ex.message}" unless path == STDOUT_FILENAME
   end
 
-  private def self.generate_json(output_data : Hash(String, Array(String)),
+  private def self.generate_json(io : IO, output_data : Hash(String, Array(String)),
                                  dead_targets : Hash(String, String),
-                                 coverage_info : CoverageResult?) : String
-    JSON.build(indent: "  ") do |json|
+                                 coverage_info : CoverageResult?) : Nil
+    JSON.build(io, indent: "  ") do |json|
       json.object do
         if coverage_info
           json.field("dead_links") { json.object { links_to_json(json, output_data) } }
@@ -750,10 +741,10 @@ module Deadfinder
     end
   end
 
-  private def self.generate_yaml(output_data : Hash(String, Array(String)),
+  private def self.generate_yaml(io : IO, output_data : Hash(String, Array(String)),
                                  dead_targets : Hash(String, String),
-                                 coverage_info : CoverageResult?) : String
-    YAML.build do |yaml|
+                                 coverage_info : CoverageResult?) : Nil
+    YAML.build(io) do |yaml|
       yaml.mapping do
         if coverage_info
           yaml.scalar "dead_links"
@@ -836,10 +827,10 @@ module Deadfinder
     end
   end
 
-  private def self.generate_csv(output_data : Hash(String, Array(String)),
+  private def self.generate_csv(io : IO, output_data : Hash(String, Array(String)),
                                 dead_targets : Hash(String, String),
-                                coverage_info : CoverageResult?) : String
-    CSV.build do |csv|
+                                coverage_info : CoverageResult?) : Nil
+    CSV.build(io) do |csv|
       csv.row "target", "url"
       output_data.each do |target, urls|
         urls.each { |url| csv.row target, url }
@@ -937,9 +928,9 @@ module Deadfinder
   # rule id "DEAD_LINK". The scanned target is attached as a related
   # location so downstream tools (GitHub code scanning, editors) can link
   # back to the page on which the broken URL was found.
-  private def self.generate_sarif(output_data : Hash(String, Array(String)),
+  private def self.generate_sarif(io : IO, output_data : Hash(String, Array(String)),
                                   dead_targets : Hash(String, String),
-                                  coverage_info : CoverageResult?) : String
+                                  coverage_info : CoverageResult?) : Nil
     log = Sarif::Builder.build do |b|
       b.run("deadfinder", Deadfinder::VERSION) do |r|
         r.information_uri("https://github.com/hahwul/deadfinder")
@@ -988,7 +979,7 @@ module Deadfinder
         end
       end
     end
-    log.to_pretty_json
+    log.to_pretty_json(io)
   end
 
   private def self.toml_key(key : String) : String
