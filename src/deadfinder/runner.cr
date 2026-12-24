@@ -320,11 +320,6 @@ module Deadfinder
           own_document = final_document
           own_request = request_url(final_url)
         end
-        fragments.each do |node|
-          url = doc_url + node
-          next if doc_url == final_document && !(verifiable && checkable_fragment(url))
-          resolved_urls << url
-        end
       end
 
       # Group by the URL that is actually requested. A fragment is a client-side
@@ -340,6 +335,23 @@ module Deadfinder
           own_anchors << {url, fragment}
         else
           (grouped[request] ||= [] of String) << url
+        end
+      end
+
+      # Fragment-only references follow explicit URLs in discovery order.
+      # When the base belongs to this page we already know the document,
+      # so no request URL needs to be sliced or looked up a second time.
+      if fragments && doc_url
+        fragments.each do |node|
+          url = doc_url + node
+          next unless resolved_urls.add?(url)
+          if doc_url == final_document
+            if own_document && (fragment = checkable_fragment(node))
+              own_anchors << {url, fragment}
+            end
+          else
+            (grouped[doc_url] ||= [] of String) << url
+          end
         end
       end
 
