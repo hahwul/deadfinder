@@ -264,6 +264,34 @@ module Deadfinder
       @seen << url
     end
 
+    # A later invalid line must still send the entire document to the XML
+    # parser. Stage unique destinations until validation succeeds, keeping
+    # at most the unused portion of the limit. Adopt the set for a root
+    # text sitemap instead of copying its entries a second time.
+    def collect_text(body : String, base : URI) : Bool
+      pending = Set(String).new
+      truncated = false
+      body.each_line do |line|
+        next if line.blank? || pending.includes?(line)
+        return false unless Deadfinder.http_target?(line)
+        next if truncated
+        next unless url = Deadfinder.generate_url(line, base)
+        next if @seen.includes?(url)
+        if @limit > 0 && @seen.size + pending.size >= @limit
+          truncated = !pending.includes?(url)
+        else
+          pending << url
+        end
+      end
+      if @seen.empty?
+        @seen = pending
+      else
+        @seen.concat(pending)
+      end
+      @truncated ||= truncated
+      true
+    end
+
     def full? : Bool
       @limit > 0 && @seen.size >= @limit
     end
@@ -349,13 +377,7 @@ module Deadfinder
       # line. It is no XML document, so it would otherwise be reported dead.
       # A minified XML document can be one very large line. Avoid parsing
       # that whole line as a URI and constructing a diagnostic for it.
-      if !body.empty? && !body.starts_with?('<') && body.each_line.all? { |line| line.blank? || http_target?(line) }
-        body.each_line do |line|
-          collect_sitemap_url(collector, line, base, sitemap_url) unless line.blank?
-          break if collector.truncated?
-        end
-        return
-      end
+      return if !body.empty? && !body.starts_with?('<') && collector.collect_text(body, base)
 
       doc = XML.parse(body)
 
