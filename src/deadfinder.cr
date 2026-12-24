@@ -720,8 +720,17 @@ module Deadfinder
   private def self.write_report(path : String, &) : Nil
     if path == STDOUT_FILENAME
       io = report_sink
-      yield io, true
-      io.flush
+      # Crystal flushes stdout at every newline even through a pipe.
+      # Keep the native fixed-size buffer until the report is complete.
+      descriptor = io.as?(IO::FileDescriptor)
+      line_buffered = descriptor.try(&.flush_on_newline?)
+      begin
+        descriptor.flush_on_newline = false if descriptor && line_buffered
+        yield io, true
+        io.flush
+      ensure
+        descriptor.flush_on_newline = true if descriptor && line_buffered
+      end
     else
       File.open(path, "w") { |file| yield file, false }
     end
