@@ -36,10 +36,16 @@ jobs:
           outputs: type=local,dest=dist
           cache-from: type=gha,scope=ghcr-linux-${{ matrix.platform }}
 
-      - name: Package
+      - name: Package and smoke test
+        shell: bash
         run: |
-          tar czf deadfinder-linux-${{ matrix.arch }}.tar.gz -C dist deadfinder
-          sha256sum deadfinder-linux-${{ matrix.arch }}.tar.gz > deadfinder-linux-${{ matrix.arch }}.tar.gz.sha256
+          archive="deadfinder-linux-${{ matrix.arch }}.tar.gz"
+          tar --mtime="@$(git log -1 --format=%ct)" --owner=0 --group=0 --numeric-owner \
+            -C dist -cf - deadfinder | gzip -n > "$archive"
+          sha256sum "$archive" > "$archive.sha256"
+          verify=$(mktemp -d)
+          tar -xzf "$archive" -C "$verify"
+          "$verify/deadfinder" version
 
       - name: Upload to release
         if: github.event_name == 'release'
