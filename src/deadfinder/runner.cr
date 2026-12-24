@@ -741,11 +741,9 @@ module Deadfinder
                                coverage_data : Hash(String, TargetCoverage),
                                status_cache : Hash(String, Int32),
                                mutex : Mutex) : Nil
-      # request URL => the linked URLs that carry a verifiable fragment, paired
-      # with the decoded fragment. Keyed by request URL so the "one fetch per
-      # document" grouping established above is not regressed into one fetch
-      # per fragment.
-      pending = {} of String => Array(Tuple(String, String))
+      # Reference the existing groups. Only active workers need to decode
+      # fragments, and each group still gets at most one document read.
+      pending = [] of Tuple(String, Array(String))
 
       grouped.each do |request, linked_urls|
         # A unique URL with no fragment needs neither a status lookup nor
@@ -756,29 +754,29 @@ module Deadfinder
         # A 2xx listed in --dead-status was already recorded by the link pass.
         next if options.dead_status?(status)
 
-        entries = [] of Tuple(String, String)
-        linked_urls.each do |url|
-          if fragment = checkable_fragment(url)
-            entries << {url, fragment}
-          end
-        end
-        pending[request] = entries unless entries.empty?
+        pending << {request, linked_urls}
       end
 
-      Deadfinder.each_concurrently(pending, options.concurrency) do |(request, entries)|
-        verify_document_anchors(request, entries, target, options, output, coverage_data, mutex)
+      Deadfinder.each_concurrently(pending, options.concurrency) do |(request, linked_urls)|
+        verify_document_anchors(request, linked_urls, target, options, output, coverage_data, mutex)
       end
     end
 
-    private def verify_document_anchors(request : String, entries : Array(Tuple(String, String)),
+    private def verify_document_anchors(request : String, linked_urls : Array(String),
                                         target : String, options : Options,
                                         output : Hash(String, Array(String)),
                                         coverage_data : Hash(String, TargetCoverage),
                                         mutex : Mutex) : Nil
-      # nil means the document could not be re-read or is not HTML. A
-      # fragment we cannot verify is left alone rather than guessed at.
-      return unless ids = anchor_ids(request, options)
-      report_missing_anchors(ids, entries, target, options, output, coverage_data, mutex)
+      ids = nil
+      missing = linked_urls.compact_map do |url|
+        next unless fragment = checkable_fragment(url)
+        # A document without any checkable fragment needs no GET. If the
+        # body cannot answer, skip the rest of this document as well.
+        ids ||= anchor_ids(request, options)
+        return unless ids
+        url unless ids.includes?(fragment)
+      end
+      record_missing_anchors(missing, target, options, output, coverage_data, mutex)
     rescue ex
       # `anchor_ids` handles its own fetch errors; only reporting gets here.
       Deadfinder::Logger.verbose "[anchor report failed: #{ex}] #{request}" if options.verbose
@@ -789,12 +787,17 @@ module Deadfinder
                                        output : Hash(String, Array(String)),
                                        coverage_data : Hash(String, TargetCoverage),
                                        mutex : Mutex) : Nil
-      missing = entries.compact_map do |url, fragment|
-        next if ids.includes?(fragment)
-        Deadfinder::Logger.found "[anchor-missing] #{url}" unless Deadfinder::Logger.silent?
-        url
-      end
+      missing = entries.compact_map { |url, fragment| url unless ids.includes?(fragment) }
+      record_missing_anchors(missing, target, options, output, coverage_data, mutex)
+    end
+
+    private def record_missing_anchors(missing : Array(String), target : String, options : Options,
+                                       output : Hash(String, Array(String)),
+                                       coverage_data : Hash(String, TargetCoverage), mutex : Mutex) : Nil
       return if missing.empty?
+      unless Deadfinder::Logger.silent?
+        missing.each { |url| Deadfinder::Logger.found "[anchor-missing] #{url}" }
+      end
 
       # The HTTP pass already counted these links as successful. Only the
       # number of dead links changes when a fragment is missing.
