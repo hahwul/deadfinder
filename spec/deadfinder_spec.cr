@@ -35,6 +35,16 @@ describe Deadfinder do
       Deadfinder.status_cache.should_not be cache
     end
 
+    it "retires idle clients and throttles between embedded runs" do
+      pool = Deadfinder::HttpClient.pool
+      pool.checkin("example", HTTP::Client.new("example.test"))
+      throttle = Deadfinder::HttpClient.throttle
+      throttle.penalize("example", 1.minute)
+      Deadfinder.reset_state
+      pool.total_idle.should eq 0
+      throttle.reserve("example", Time::Span.zero).should eq Time::Span.zero
+    end
+
     it "clears a recorded I/O failure" do
       Deadfinder.io_error "simulated by the spec"
       Deadfinder.io_failed?.should be_true

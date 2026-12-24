@@ -128,6 +128,7 @@ module Deadfinder
       @@io_failed = false
     end
     Runner.reset_shared_state
+    HttpClient.close_idle_connections
   end
 
   # Records a scan target that is itself dead. `Runner#run` only ever collects
