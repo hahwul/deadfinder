@@ -278,12 +278,13 @@ describe Deadfinder::HttpClient do
 
     it "does not follow a redirect to a non-http scheme" do
       WebMock.stub(:get, "http://scheme.test/a")
-        .to_return(status: 302, headers: {"Location" => "ftp://scheme.test/file"})
+        .to_return(status: 302, body: "unsupported", headers: {"Location" => "ftp://scheme.test/file"})
 
       response, final = Deadfinder::HttpClient.fetch(
         URI.parse("http://scheme.test/a"), default_test_options, HTTP::Headers.new, 5)
 
       response.status_code.should eq(302)
+      response.body.should eq("unsupported")
       final.to_s.should eq("http://scheme.test/a")
     end
 
@@ -304,6 +305,7 @@ describe Deadfinder::HttpClient do
         URI.parse("http://noloc.test/a"), default_test_options, HTTP::Headers.new, 5)
 
       response.status_code.should eq(300)
+      response.body.should eq("choices")
     end
 
     it "follows exactly as many hops as the budget allows" do

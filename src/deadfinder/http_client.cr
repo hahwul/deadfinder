@@ -521,23 +521,12 @@ module Deadfinder
       seen : Set(String)? = nil
       hops = 0
 
+      policy = max_redirects > 0 ? BodyPolicy::Document : BodyPolicy::Keep
       loop do
-        response = request_once(current, options, current_headers, method)
-
-        return {response, current} if max_redirects <= 0 || !response.status.redirection?
-
-        location = response.headers["Location"]?.try(&.strip).presence
-        # A 3xx without a usable Location (300 Multiple Choices, 304 Not
-        # Modified, or a malformed response) is the final answer.
-        return {response, current} unless location
-
-        next_uri = begin
-          current.resolve(location)
-        rescue
-          return {response, current}
-        end
-        return {response, current} unless next_uri.scheme == "http" || next_uri.scheme == "https"
-        return {response, current} unless next_uri.host.presence
+        response = request_once(current, options, current_headers, method, policy)
+        return {response, current} unless policy.document?
+        next_uri = redirect_destination(current, response)
+        return {response, current} unless next_uri
 
         # Stop on a redirect loop rather than burning every remaining hop.
         seen ||= Set{current.to_s}
@@ -552,8 +541,23 @@ module Deadfinder
       end
     end
 
+    # The body reader and the redirect loop must agree on which responses
+    # are terminal. A malformed or unsupported Location still has a body
+    # that the caller may need to scan.
+    private def self.redirect_destination(current : URI, response : HTTP::Client::Response) : URI?
+      return unless response.status.redirection?
+      location = response.headers["Location"]?.try(&.strip).presence
+      return unless location
+      destination = current.resolve(location)
+      return unless destination.scheme == "http" || destination.scheme == "https"
+      destination if destination.host.presence
+    rescue
+      nil
+    end
+
     private enum BodyPolicy
       Keep
+      Document
       Discard
       Anchor
     end
@@ -620,7 +624,8 @@ module Deadfinder
                      # Drain before returning a keep-alive client to the pool.
                      # A read error still closes the client and reaches retries.
                      client.exec(request) do |res|
-                       if policy.anchor? && html_document?(res)
+                       if (policy.anchor? && html_document?(res)) ||
+                          (policy.document? && !redirect_destination(uri, res))
                          res.consume_body_io
                          res
                        else
