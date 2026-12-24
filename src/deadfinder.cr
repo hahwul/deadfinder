@@ -348,7 +348,9 @@ module Deadfinder
 
       # sitemaps.org also defines a plain-text sitemap: one absolute URL per
       # line. It is no XML document, so it would otherwise be reported dead.
-      if !body.empty? && body.each_line.all? { |line| line.blank? || http_target_error(line).nil? }
+      # A minified XML document can be one very large line. Avoid parsing
+      # that whole line as a URI and constructing a diagnostic for it.
+      if !body.empty? && !body.starts_with?('<') && body.each_line.all? { |line| line.blank? || http_target_error(line).nil? }
         body.each_line { |line| collect_sitemap_url(collector, line, base, sitemap_url) unless line.blank? }
         return
       end
@@ -368,7 +370,7 @@ module Deadfinder
       # put back untouched: `&` is literal there. That half of the pattern is
       # possessive so a huge or unterminated section cannot hit the PCRE2 match
       # limit or rescan the document once per `<![CDATA[`.
-      if xml_error(doc) && body.valid_encoding?
+      if xml_error(doc) && body.includes?('&') && body.valid_encoding?
         repaired = body.gsub(/<!\[CDATA\[(?:[^\]]++|\](?!\]>))*+(?:\]\]>|\z)|&(?:amp|lt|gt|quot|apos);|&(?!(?:#\d+|#x[[:xdigit:]]+|\w+);)/) do |m|
           XML_CHAR_REFS[m]? || m
         end
