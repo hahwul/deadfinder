@@ -870,7 +870,12 @@ module Deadfinder
                                  coverage_info : CoverageResult?) : Nil
     io.puts "[dead_links]" if coverage_info
     output_data.each do |target, urls|
-      io.puts "#{toml_key(target)} = #{toml_array(urls)}"
+      io << toml_key(target) << " = ["
+      urls.each_with_index do |url, i|
+        io << ", " unless i.zero?
+        io << '"' << toml_escape(url) << '"'
+      end
+      io.puts "]"
     end
 
     # Table headers must follow all bare top-level pairs.
@@ -974,16 +979,11 @@ module Deadfinder
 
   private def self.toml_key(key : String) : String
     # TOML keys with special chars need quoting
-    if key.matches?(/^[a-zA-Z0-9_-]+$/)
+    if key.matches?(/\A[a-zA-Z0-9_-]+\z/)
       key
     else
       "\"#{toml_escape(key)}\""
     end
-  end
-
-  private def self.toml_array(arr : Array(String)) : String
-    items = arr.map { |s| "\"#{toml_escape(s)}\"" }
-    "[#{items.join(", ")}]"
   end
 
   # Escape a string for a TOML basic string. In addition to backslash and
@@ -991,6 +991,8 @@ module Deadfinder
   # U+007F) inside basic strings, so they must be emitted as escapes — otherwise
   # a URL containing an embedded newline/CR would produce unparseable TOML.
   private def self.toml_escape(s : String) : String
+    return s unless s.each_byte.any? { |b| b < 0x20 || b == 0x7F || b == '"'.ord || b == '\\'.ord }
+
     String.build do |io|
       s.each_char do |c|
         case c
