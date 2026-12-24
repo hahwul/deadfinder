@@ -872,12 +872,14 @@ module Deadfinder
         # positional readers of the existing four columns keep working.
         csv.row "target", "total_tested", "dead_links", "coverage_percentage", "dead_link_percentage"
         coverage_info.targets.each do |target, data|
-          csv.row target, data.total_tested, data.dead_links, "#{data.coverage_percentage}%", "#{data.dead_link_percentage}%"
+          percentage = "#{data.dead_link_percentage}%"
+          csv.row target, data.total_tested, data.dead_links, percentage, percentage
         end
         csv.row # Empty row separator
         csv.row "Overall Summary"
         csv.row "total_tested", "total_dead", "overall_coverage_percentage", "overall_dead_link_percentage"
-        csv.row coverage_info.summary.total_tested, coverage_info.summary.total_dead, "#{coverage_info.summary.overall_coverage_percentage}%", "#{coverage_info.summary.overall_dead_link_percentage}%"
+        percentage = "#{coverage_info.summary.overall_dead_link_percentage}%"
+        csv.row coverage_info.summary.total_tested, coverage_info.summary.total_dead, percentage, percentage
       end
     end
   end
