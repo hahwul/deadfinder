@@ -59,6 +59,8 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v7
         with:
+          compression-level: 0
+          if-no-files-found: error
           name: deadfinder-linux-${{ matrix.arch }}
           path: |
             deadfinder-linux-${{ matrix.arch }}.tar.gz
@@ -108,6 +110,8 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v7
         with:
+          compression-level: 0
+          if-no-files-found: error
           name: deadfinder-macos-${{ matrix.arch }}
           path: |
             deadfinder-macos-${{ matrix.arch }}.tar.gz
@@ -157,6 +161,8 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v7
         with:
+          compression-level: 0
+          if-no-files-found: error
           name: deadfinder-windows-x86_64
           path: |
             deadfinder-windows-x86_64.zip
