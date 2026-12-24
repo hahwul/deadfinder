@@ -510,6 +510,20 @@ describe "reporting" do
       end
     end
 
+    it "restores line buffering after writing a report" do
+      file = File.tempfile("deadfinder-sink")
+      file.flush_on_newline = true
+      Deadfinder.report_sink = file
+      options = default_test_options
+      options.output = "-"
+      Deadfinder.gen_output(options)
+      file.flush_on_newline?.should be_true
+      File.read(file.path).should eq "{}\n"
+    ensure
+      Deadfinder.reset_report_sink
+      file.try &.delete
+    end
+
     it "tolerates a closed report pipe in every format" do
       Deadfinder.output["https://example.test"] = ["https://example.test/" + ("x" * 65536)]
       sink = IO::Memory.new

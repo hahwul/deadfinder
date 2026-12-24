@@ -9,6 +9,7 @@ module Deadfinder
     # on STDOUT, so the logs have to move aside or they interleave with (and
     # corrupt) the JSON/YAML/… a consumer is piping into `jq`.
     @@sink : IO = STDOUT
+    @@disconnected = false
     @@mutex = Mutex.new
 
     # Per-target output buffers. Each target prints a coherent block
@@ -35,7 +36,10 @@ module Deadfinder
     end
 
     def self.sink=(io : IO)
-      @@mutex.synchronize { @@sink = io }
+      @@mutex.synchronize do
+        @@disconnected = false unless @@sink.same?(io)
+        @@sink = io
+      end
     end
 
     def self.reset_sink
@@ -65,10 +69,7 @@ module Deadfinder
         if !@@buffers.empty? && (buffer = @@buffers[Fiber.current]?)
           yield buffer
         else
-          begin
-            @@sink.print String.build { |io| yield io }
-          rescue IO::Error
-          end
+          write_sink { |io| io.print String.build { |line| yield line } }
         end
       end
     end
@@ -119,12 +120,20 @@ module Deadfinder
     private def self.flush_buffer(buffer : IO::Memory) : Nil
       block = buffer.to_slice
       return if block.empty?
-      @@mutex.synchronize do
-        begin
-          @@sink.write_string(block)
-        rescue IO::Error
-        end
-      end
+      @@mutex.synchronize { write_sink { |io| io.write_string(block) } }
+    end
+
+    # Called under the logger lock. A pipe whose reader has gone away
+    # cannot recover. Other I/O errors may be temporary.
+    private def self.write_sink(&)
+      return if @@disconnected
+      yield @@sink
+    rescue ex : IO::Error
+      @@disconnected = @@sink.closed? || ex.os_error == Errno::EPIPE
+    end
+
+    def self.debug(& : -> String)
+      debug(yield) if debug? && !silent?
     end
 
     def self.debug(text : String)

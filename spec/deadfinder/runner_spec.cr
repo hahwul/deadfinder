@@ -525,6 +525,32 @@ describe Deadfinder::Runner do
       seen.should eq([{parent, buffer}, {parent, buffer}])
     end
 
+    it "fills the worker budget for blocking jobs and inherits the caller buffer" do
+      buffer = IO::Memory.new
+      ready = Channel(IO::Memory?).new(4)
+      release = Channel(Nil).new(4)
+      done = Channel(Nil).new
+      spawn do
+        Deadfinder::Logger.with_buffer(buffer) do
+          Deadfinder.each_concurrently((1..4).to_a, 4) do |_|
+            ready.send(Deadfinder::Logger.current_buffer)
+            release.receive
+          end
+        end
+        done.send(nil)
+      end
+      4.times do
+        select
+        when current = ready.receive
+          current.should be buffer
+        when timeout(2.seconds)
+          fail "worker did not start"
+        end
+      end
+      4.times { release.send(nil) }
+      done.receive
+    end
+
     it "walks a Hash as key/value pairs" do
       seen = [] of String
       Deadfinder.each_concurrently({"a" => 1, "b" => 2}, 2) { |(k, v)| seen << "#{k}#{v}" }
@@ -1043,6 +1069,34 @@ describe Deadfinder::RequestPermits do
     inflight.should eq 0
   end
 
+  it "hands permits to waiters after failing jobs under contention" do
+    permits = Deadfinder::RequestPermits.new(2)
+    active = 0
+    peak = 0
+    completed = 0
+    Deadfinder.each_concurrently((1..200).to_a, 20) do |i|
+      begin
+        permits.acquire do
+          active += 1
+          peak = Math.max(peak, active)
+          Fiber.yield
+          active -= 1
+          raise "retry" if i.even?
+          completed += 1
+        end
+      rescue
+      end
+    end
+    peak.should eq 2
+    completed.should eq 100
+    permits.acquire { permits.acquire { 42 } }.should eq 42
+  end
+
+  it "uses a large configured limit without reserving one slot per permit" do
+    permits = Deadfinder::RequestPermits.new(Int32::MAX)
+    permits.acquire { permits.acquire { 42 } }.should eq 42
+  end
+
   it "clamps a non-positive size to one" do
     Deadfinder::RequestPermits.new(0).size.should eq 1
     Deadfinder::RequestPermits.new(-5).size.should eq 1
@@ -1353,6 +1407,47 @@ describe Deadfinder::Runner do
       Deadfinder::Runner.new.run("http://textfrag.test/", options, **args)
 
       args[:output]["http://textfrag.test/"].should eq ["http://textfrag.test/guide#nope:~:text=hello"]
+    end
+
+    it "uses the final explicit GET for fragment checks across targets" do
+      attempts = 0
+      url = "http://captured.test/doc"
+      WebMock.stub(:get, url).to_return do
+        attempts += 1
+        if attempts == 1
+          HTTP::Client::Response.new(503, body: "busy")
+        else
+          HTTP::Client::Response.new(200, body: doc, headers: HTTP::Headers{"Content-Type" => "text/html"})
+        end
+      end
+      options = default_test_options
+      options.retries = 1
+      options.check_anchors = options.coverage = true
+      options.http_method = "get"
+      args = make_runner_args
+      %w(a b).each do |path|
+        target = "http://captured.test/#{path}"
+        WebMock.stub(:get, target).to_return(body: %(<a href="/doc#install"></a><a href="/doc#absent"></a>))
+        Deadfinder::Runner.new.run(target, options, **args)
+        args[:output][target].should eq [url + "#absent"]
+        args[:coverage_data][target].status_counts.should eq({"200" => 2})
+      end
+      attempts.should eq 2
+    end
+
+    it "distinguishes markup-free HTML from an opaque document in GET mode" do
+      target = "http://plain.test/"
+      WebMock.stub(:get, target).to_return(body: %(<a href="/html#id"></a><a href="/data#id"></a>))
+      html = WebMock.stub(:get, target + "html").to_return(body: "plain", headers: {"Content-Type" => "text/html"})
+      data = WebMock.stub(:get, target + "data").to_return(body: "plain", headers: {"Content-Type" => "text/plain"})
+      options = default_test_options
+      options.check_anchors = true
+      options.http_method = "get"
+      args = make_runner_args
+      Deadfinder::Runner.new.run(target, options, **args)
+      html.calls.should eq 1
+      data.calls.should eq 1
+      args[:output][target].should eq [target + "html#id"]
     end
 
     it "opens the linked document once no matter how many fragments point at it" do

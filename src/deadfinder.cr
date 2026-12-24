@@ -107,18 +107,28 @@ module Deadfinder
     self.report_sink = STDOUT
   end
 
+  # Hash#clear retains its backing buffers. Keep small maps reusable, but
+  # avoid clearing the high-water allocation of a bulk scan on every
+  # later reset. References retained by callers must also see an empty map.
+  private def self.reset_map(data : Hash(String, V)) : Hash(String, V) forall V
+    large = data.size >= 4096
+    data.clear
+    large ? Hash(String, V).new : data
+  end
+
   # Clears module-level accumulator state so back-to-back runs in the
   # same process (e.g. tests, embedded usage) start from a clean slate.
   def self.reset_state : Nil
     @@mutex.synchronize do
-      @@output.clear
-      @@coverage_data.clear
-      @@status_cache.clear
-      @@dead_targets.clear
+      @@output = reset_map(@@output)
+      @@coverage_data = reset_map(@@coverage_data)
+      @@status_cache = reset_map(@@status_cache)
+      @@dead_targets = reset_map(@@dead_targets)
       @@target_order.clear
       @@io_failed = false
     end
     Runner.reset_shared_state
+    HttpClient.close_idle_connections
   end
 
   # Records a scan target that is itself dead. `Runner#run` only ever collects
@@ -191,7 +201,7 @@ module Deadfinder
         invalid += 1
         # Cap the per-line reports: a list of bare domains would otherwise
         # bury everything else under one error per line.
-        if invalid <= MAX_INVALID_TARGET_REPORTS
+        if invalid <= MAX_INVALID_TARGET_REPORTS && !Deadfinder::Logger.silent?
           Deadfinder::Logger.error "Skipping invalid target (expected an absolute http:// or https:// URL): #{line}"
         end
         next
@@ -345,7 +355,7 @@ module Deadfinder
       # otherwise a deleted sitemap scanned zero pages and `--fail-on-dead`
       # still exited 0.
       response, final_uri = begin
-        Runner.new.fetch_document(uri, options, headers)
+        Runner.new.fetch_document(uri, options, headers, sitemap: true)
       rescue ex
         Deadfinder::Logger.error "Failed to fetch sitemap #{sitemap_url}: #{ex.message}"
         record_dead_target(sitemap_url, Runner::ERROR_STATUS, options)
@@ -481,7 +491,7 @@ module Deadfinder
     if url = generate_url(text, base)
       collector.add(url)
     else
-      Deadfinder::Logger.debug "Skipping unusable sitemap entry #{text.inspect} in #{sitemap_url}"
+      Deadfinder::Logger.debug { "Skipping unusable sitemap entry #{text.inspect} in #{sitemap_url}" }
     end
   end
 
@@ -569,7 +579,7 @@ module Deadfinder
   end
 
   def self.run_with_target(target : String, options : Options, app : Runner = Runner.new)
-    Deadfinder::Logger.target "Fetching #{target}"
+    Deadfinder::Logger.target "Fetching #{target}" unless options.silent || Deadfinder::Logger.silent?
     app.run(target, options, @@output, @@coverage_data, @@status_cache, @@mutex)
   end
 
@@ -710,8 +720,17 @@ module Deadfinder
   private def self.write_report(path : String, &) : Nil
     if path == STDOUT_FILENAME
       io = report_sink
-      yield io, true
-      io.flush
+      # Crystal flushes stdout at every newline even through a pipe.
+      # Keep the native fixed-size buffer until the report is complete.
+      descriptor = io.as?(IO::FileDescriptor)
+      line_buffered = descriptor.try(&.flush_on_newline?)
+      begin
+        descriptor.flush_on_newline = false if descriptor && line_buffered
+        yield io, true
+        io.flush
+      ensure
+        descriptor.flush_on_newline = true if descriptor && line_buffered
+      end
     else
       File.open(path, "w") { |file| yield file, false }
     end

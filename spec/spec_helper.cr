@@ -9,9 +9,6 @@ def reset_deadfinder_state
   Deadfinder.reset_state
   Deadfinder.reset_report_sink
   Deadfinder::Logger.reset_sink
-  # Pooled connections and per-host throttle slots outlive a single run, so an
-  # example must not inherit them from the previous one.
-  Deadfinder::HttpClient.close_idle_connections
   Deadfinder::Logger.silent = false
   Deadfinder::Logger.verbose = false
   Deadfinder::Logger.debug = false

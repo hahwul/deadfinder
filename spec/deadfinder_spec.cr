@@ -26,6 +26,25 @@ describe Deadfinder do
       Deadfinder.status_cache.should be_empty
     end
 
+    it "releases large caches while clearing references held by callers" do
+      cache = Deadfinder.status_cache
+      5000.times { |i| cache[i.to_s] = 200 }
+      Deadfinder.reset_state
+      cache.should be_empty
+      Deadfinder.status_cache.should be_empty
+      Deadfinder.status_cache.should_not be cache
+    end
+
+    it "retires idle clients and throttles between embedded runs" do
+      pool = Deadfinder::HttpClient.pool
+      pool.checkin("example", HTTP::Client.new("example.test"))
+      throttle = Deadfinder::HttpClient.throttle
+      throttle.penalize("example", 1.minute)
+      Deadfinder.reset_state
+      pool.total_idle.should eq 0
+      throttle.reserve("example", Time::Span.zero).should eq Time::Span.zero
+    end
+
     it "clears a recorded I/O failure" do
       Deadfinder.io_error "simulated by the spec"
       Deadfinder.io_failed?.should be_true
@@ -34,6 +53,16 @@ describe Deadfinder do
 
       Deadfinder.io_failed?.should be_false
     end
+  end
+
+  it "honors silent mode before the first embedded target is dispatched" do
+    log = IO::Memory.new
+    WebMock.stub(:get, "https://silent.test/").to_return(status: 404)
+    Deadfinder::Logger.with_buffer(log) do
+      Deadfinder.run_with_target("https://silent.test/", default_test_options)
+    end
+    log.size.should eq 0
+    Deadfinder.dead_targets["https://silent.test/"].should eq "404"
   end
 
   describe "#run_url" do

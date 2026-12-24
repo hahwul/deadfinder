@@ -115,7 +115,8 @@ module Deadfinder
 
       record Entry, client : HTTP::Client, idle_since : MonotonicTime
 
-      def initialize
+      def initialize(@max_idle_age : Time::Span = MAX_IDLE_AGE)
+        @next_sweep = HttpClient.monotonic_now + @max_idle_age
         # Per origin, oldest first: entries are appended on check-in and taken
         # from the end, so the front of each bucket is that origin's stalest
         # connection and the natural eviction candidate.
@@ -133,7 +134,7 @@ module Deadfinder
 
           # Each bucket is ordered by check-in time. If its newest entry
           # expired, the entire bucket can be closed outside the lock.
-          if HttpClient.monotonic_now - entries.last.idle_since > MAX_IDLE_AGE
+          if HttpClient.monotonic_now - entries.last.idle_since > @max_idle_age
             @idle.delete(key)
             @total -= entries.size
             entries
@@ -149,18 +150,38 @@ module Deadfinder
       end
 
       def checkin(key : String, client : HTTP::Client) : Nil
+        stale = nil
         evicted = @mutex.synchronize do
+          now = HttpClient.monotonic_now
+          if now >= @next_sweep
+            stale = expire_idle(now)
+            @next_sweep = now + @max_idle_age
+          end
           entries = (@idle[key] ||= [] of Entry)
           if entries.size >= MAX_IDLE_PER_ORIGIN
             client
           else
-            entries << Entry.new(client, HttpClient.monotonic_now)
+            entries << Entry.new(client, now)
             @total += 1
             # A single check-in can exceed the global cap by at most one.
             take_oldest if @total > MAX_IDLE_TOTAL
           end
         end
+        stale.try &.each { |old| close_quietly(old) }
         close_quietly(evicted) if evicted
+      end
+
+      # Detach expired clients under the lock, close them outside it.
+      private def expire_idle(now : MonotonicTime) : Array(HTTP::Client)
+        stale = [] of HTTP::Client
+        @idle.reject! do |_, entries|
+          while !entries.empty? && now - entries.first.idle_since > @max_idle_age
+            stale << entries.shift.client
+          end
+          entries.empty?
+        end
+        @total -= stale.size
+        stale
       end
 
       def close_all : Nil
@@ -222,8 +243,11 @@ module Deadfinder
     # A caller claims a slot only when it can start a request. Waiting callers
     # check again after sleeping so they respect any newly applied Retry-After.
     class HostThrottle
+      private SWEEP_INTERVAL = 256
+
       def initialize
         @next_slot = {} of String => MonotonicTime
+        @until_sweep = SWEEP_INTERVAL
         @mutex = Mutex.new
         @penalized = false
       end
@@ -238,10 +262,7 @@ module Deadfinder
 
       # Returns zero after claiming a slot, or the time until a slot may open.
       def reserve(key : String, delay : Time::Span) : Time::Span
-        # Fast path for the default configuration: with no `--delay` and no
-        # `Retry-After` ever collected there is nothing to coordinate, so a run
-        # does not pay a lock per request. `@penalized` is only ever flipped on,
-        # and a stale `true` merely routes through the (correct) slow path.
+        # With no delay or outstanding penalties, skip the clock and lock.
         return Time::Span.zero if delay <= Time::Span.zero && !@penalized
 
         @mutex.synchronize do
@@ -251,8 +272,10 @@ module Deadfinder
 
           if delay > Time::Span.zero
             @next_slot[key] = now + delay
+            prune_expired(now)
           else
             @next_slot.delete(key)
+            @penalized = false if @next_slot.empty?
           end
           Time::Span.zero
         end
@@ -264,16 +287,33 @@ module Deadfinder
       def penalize(key : String, span : Time::Span) : Nil
         return if span <= Time::Span.zero
         @mutex.synchronize do
-          until_time = HttpClient.monotonic_now + span
+          now = HttpClient.monotonic_now
+          until_time = now + span
           slot = @next_slot[key]?
           @next_slot[key] = until_time if slot.nil? || slot < until_time
           @penalized = true
+          prune_expired(now)
         end
+      end
+
+      # Sweep after at least as many writes as there are live origins.
+      # This amortizes the scan even if every host has a long delay.
+      private def prune_expired(now : MonotonicTime) : Nil
+        @until_sweep -= 1
+        return unless @until_sweep.zero?
+        @next_slot.reject! { |_, deadline| deadline <= now }
+        @until_sweep = Math.max(SWEEP_INTERVAL, @next_slot.size)
+      end
+
+      def tracked_origins : Int32
+        @mutex.synchronize { @next_slot.size }
       end
 
       def reset : Nil
         @mutex.synchronize do
-          @next_slot.clear
+          # The common no-delay scan never allocated any entries.
+          @next_slot = {} of String => MonotonicTime unless @next_slot.empty?
+          @until_sweep = SWEEP_INTERVAL
           @penalized = false
         end
       end
@@ -496,7 +536,7 @@ module Deadfinder
                       (ex.is_a?(IO::TimeoutError) && ex.message.try(&.downcase) == "connect timed out")
           # Anything else told us nothing about the *link*, only about HEAD, so
           # this is not yet a failure to report.
-          Deadfinder::Logger.debug "HEAD failed for #{uri} (#{ex.message}); confirming with GET"
+          Deadfinder::Logger.debug { "HEAD failed for #{uri} (#{ex.message}); confirming with GET" }
           nil
         end
 
@@ -521,17 +561,16 @@ module Deadfinder
     # against the address the user originally typed.
     def self.fetch(uri : URI, options : Options, headers : HTTP::Headers,
                    max_redirects : Int32 = 0,
-                   method : String = "GET") : {HTTP::Client::Response, URI}
+                   method : String = "GET", *, retry_pending : Bool = false, sitemap : Bool = false) : {HTTP::Client::Response, URI}
       current = uri
       current_headers = headers
       seen : Set(String)? = nil
       hops = 0
 
-      policy = max_redirects > 0 ? BodyPolicy::Document : BodyPolicy::Keep
+      document = DocumentPolicy.new(retry_pending, sitemap) if max_redirects > 0
       loop do
-        response = request_once(current, options, current_headers, method, policy)
-        return {response, current} unless policy.document?
-        next_uri = redirect_destination(current, response)
+        response = request_once(current, options, current_headers, method, document || BodyPolicy::Keep)
+        next_uri = document.try &.destination
         return {response, current} unless next_uri
 
         # Stop on a redirect loop rather than burning every remaining hop.
@@ -550,20 +589,40 @@ module Deadfinder
     # The body reader and the redirect loop must agree on which responses
     # are terminal. A malformed or unsupported Location still has a body
     # that the caller may need to scan.
-    private def self.redirect_destination(current : URI, response : HTTP::Client::Response) : URI?
-      return unless response.status.redirection?
-      location = response.headers["Location"]?.try(&.strip).presence
-      return unless location
-      destination = current.resolve(location)
-      return unless destination.scheme == "http" || destination.scheme == "https"
-      destination if destination.host.presence
-    rescue
-      nil
+    private class DocumentPolicy
+      getter destination : URI?
+
+      def initialize(@retry_pending : Bool, @sitemap : Bool)
+      end
+
+      def keep_body?(current : URI, response : HTTP::Client::Response) : Bool
+        @destination = redirect_destination(current, response)
+        # Sitemaps only parse successful documents. Ordinary scan targets
+        # can contain links even on an error page.
+        return false if @sitemap && !response.status.success?
+        return false if @retry_pending && HttpClient.transient_status?(response.status_code)
+        @destination.nil?
+      end
+
+      private def redirect_destination(current : URI, response : HTTP::Client::Response) : URI?
+        return unless response.status.redirection?
+        location = response.headers["Location"]?.try(&.strip).presence
+        return unless location
+        destination = current.resolve(location)
+        return unless destination.scheme == "http" || destination.scheme == "https"
+        destination if destination.host.presence
+      rescue
+        nil
+      end
+    end
+
+    # Keep the streaming decision and the retry loop on the same policy.
+    def self.transient_status?(status : Int32) : Bool
+      status == 429 || (500..599).includes?(status)
     end
 
     private enum BodyPolicy
       Keep
-      Document
       Discard
       Anchor
     end
@@ -571,11 +630,15 @@ module Deadfinder
     # Only a successful HTML representation can answer fragment checks.
     # Keep returning the status so callers can distinguish transient errors.
     def self.fetch_for_anchors(uri : URI, options : Options, headers : HTTP::Headers) : {Int32, String?}
-      response = request_once(uri, options, headers, "GET", BodyPolicy::Anchor)
+      response = anchor_response(uri, options, headers)
       {response.status_code, html_document?(response) ? response.body : nil}
     end
 
-    private def self.html_document?(response : HTTP::Client::Response) : Bool
+    def self.anchor_response(uri : URI, options : Options, headers : HTTP::Headers) : HTTP::Client::Response
+      request_once(uri, options, headers, "GET", BodyPolicy::Anchor)
+    end
+
+    def self.html_document?(response : HTTP::Client::Response) : Bool
       return false unless response.status.success?
       media_type = response.headers["Content-Type"]?.try { |value| value.partition(';').first.strip.downcase }
       media_type.in?("text/html", "application/xhtml+xml")
@@ -584,7 +647,7 @@ module Deadfinder
     # Claims the host slot with a permit in hand so busy connections cannot
     # bunch up scheduled requests. Releases the permit before any throttle wait.
     private def self.request_once(uri : URI, options : Options,
-                                  headers : HTTP::Headers, method : String, policy : BodyPolicy = BodyPolicy::Keep) : HTTP::Client::Response
+                                  headers : HTTP::Headers, method : String, policy : BodyPolicy | DocumentPolicy = BodyPolicy::Keep) : HTTP::Client::Response
       key = origin_key(uri)
       delay = options.delay.milliseconds
       permits = Runner.permits(options.concurrency)
@@ -605,7 +668,7 @@ module Deadfinder
     end
 
     private def self.execute_request(uri : URI, options : Options, headers : HTTP::Headers,
-                                     method : String, origin : String, policy : BodyPolicy) : HTTP::Client::Response
+                                     method : String, origin : String, policy : BodyPolicy | DocumentPolicy) : HTTP::Client::Response
       # Only plain direct connections are pooled. With a proxy configured the
       # HTTPS path builds a client on top of a hand-rolled CONNECT tunnel whose
       # lifecycle this pool does not model, and the HTTP path aims every client
@@ -624,14 +687,14 @@ module Deadfinder
           host = uri.host.not_nil!
           request.headers["Host"] = (port = uri.port) ? "#{host}:#{port}" : host
         end
-        response = if policy.keep?
+        response = if policy == BodyPolicy::Keep
                      client.exec(request)
                    else
                      # Drain before returning a keep-alive client to the pool.
                      # A read error still closes the client and reaches retries.
                      client.exec(request) do |res|
-                       if (policy.anchor? && html_document?(res)) ||
-                          (policy.document? && !redirect_destination(uri, res))
+                       keep = policy.is_a?(DocumentPolicy) ? policy.keep_body?(uri, res) : policy.anchor? && html_document?(res)
+                       if keep
                          res.consume_body_io
                          res
                        else
@@ -680,7 +743,7 @@ module Deadfinder
           gz.gets_to_end
         end
       rescue ex
-        Deadfinder::Logger.debug "Gzip decompression failed: #{ex.message}"
+        Deadfinder::Logger.debug { "Gzip decompression failed: #{ex.message}" }
         body
       end
     end

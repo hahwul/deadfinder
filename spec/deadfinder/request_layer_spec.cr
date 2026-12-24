@@ -347,6 +347,18 @@ describe "request layer" do
         pool.try &.close_all
       end
 
+      it "retires abandoned origins when another host checks in" do
+        pool = Deadfinder::HttpClient::ConnectionPool.new(2.milliseconds)
+        pool.checkin("stale", HTTP::Client.new("stale.test"))
+        sleep 5.milliseconds
+        pool.checkin("active", HTTP::Client.new("active.test"))
+        pool.idle_count("stale").should eq 0
+        pool.idle_count("active").should eq 1
+        pool.total_idle.should eq 1
+      ensure
+        pool.try &.close_all
+      end
+
       it "keys clients by origin" do
         pool = Deadfinder::HttpClient::ConnectionPool.new
         pool.checkin("a", HTTP::Client.new("a.example.com"))
@@ -441,6 +453,16 @@ describe "request layer" do
         elapsed.should be >= 70.milliseconds
       end
 
+      it "reclaims old origins without forgetting active penalties" do
+        throttle = Deadfinder::HttpClient::HostThrottle.new
+        throttle.penalize("busy", 1.minute)
+        200.times { |i| throttle.reserve(i.to_s, 1.millisecond) }
+        sleep 5.milliseconds
+        512.times { throttle.reserve("active", 1.nanosecond) }
+        throttle.tracked_origins.should be <= 2
+        throttle.reserve("busy", Time::Span.zero).should be > Time::Span.zero
+      end
+
       it "throttles per host, so a slow host does not stall the others" do
         throttle = Deadfinder::HttpClient::HostThrottle.new
         throttle.acquire("slow", 500.milliseconds)
@@ -474,6 +496,22 @@ describe "request layer" do
   end
 
   describe "retrying transient failures" do
+    it "reports a malformed link without entering network backoff" do
+      target = "http://bad-port.test/"
+      url = "https://bad-port.test:bad/link"
+      options = default_test_options
+      options.retries = 3
+      args = make_runner_args
+      log = IO::Memory.new
+      Deadfinder::Logger.silent = false
+      Deadfinder::Logger.debug = true
+      Deadfinder::Logger.with_buffer(log) do
+        Deadfinder::Runner.new.check_request(*job_for(url), target, options, **args)
+      end
+      args[:status_cache][url].should eq Deadfinder::Runner::ERROR_STATUS
+      log.to_s.should_not contain "Retrying"
+    end
+
     it "accepts the largest retry count for a successful request" do
       target = "http://retry-max.test/"
       WebMock.stub(:get, target).to_return(body: "<html></html>")
@@ -683,6 +721,22 @@ describe "request layer" do
       {order.receive, order.receive}.should eq({:source, :destination})
       response.status_code.should eq 200
       final_uri.should eq destination
+    end
+
+    it "keeps the final error page for scanning after draining earlier failures" do
+      target = "http://still-busy.test/"
+      attempts = 0
+      WebMock.stub(:get, target).to_return do
+        attempts += 1
+        HTTP::Client::Response.new(503, body: %(<a href="/attempt-#{attempts}">link</a>))
+      end
+      options = default_test_options
+      options.retries = 1
+      args = make_runner_args
+      args[:status_cache][target + "attempt-2"] = 404
+      Deadfinder::Runner.new.run(target, options, **args)
+      attempts.should eq 2
+      args[:output][target].should eq [target + "attempt-2"]
     end
 
     it "retries a target page whose connection failed" do

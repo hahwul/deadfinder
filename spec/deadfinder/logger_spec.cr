@@ -1,10 +1,38 @@
 require "../spec_helper"
 
+private class DisconnectedLog < IO
+  getter writes = 0
+
+  def read(slice : Bytes) : Int32
+    0
+  end
+
+  def write(slice : Bytes) : Nil
+    @writes += 1
+    raise IO::Error.from_os_error("broken pipe", Errno::EPIPE)
+  end
+end
+
 describe Deadfinder::Logger do
   before_each do
     Deadfinder::Logger.silent = false
     Deadfinder::Logger.verbose = false
     Deadfinder::Logger.debug = false
+  end
+
+  it "stops writing after EPIPE until the sink changes" do
+    original = Deadfinder::Logger.sink
+    pipe = DisconnectedLog.new
+    Deadfinder::Logger.sink = pipe
+    Deadfinder::Logger.buffered { Deadfinder::Logger.info "first" }
+    Deadfinder::Logger.info "again"
+    pipe.writes.should eq 1
+    new_sink = IO::Memory.new
+    Deadfinder::Logger.sink = new_sink
+    Deadfinder::Logger.info "ready"
+    new_sink.to_s.should contain "ready"
+  ensure
+    Deadfinder::Logger.sink = original if original
   end
 
   describe ".apply_options" do
@@ -213,6 +241,15 @@ describe Deadfinder::Logger do
       end
       Deadfinder::Logger.current_buffer.should be_nil
     end
+  end
+
+  it "skips debug formatting unless the message can be logged" do
+    calls = 0
+    Deadfinder::Logger.debug { (calls += 1).to_s }
+    Deadfinder::Logger.silent = true
+    Deadfinder::Logger.debug = true
+    Deadfinder::Logger.debug { (calls += 1).to_s }
+    calls.should eq 0
   end
 
   describe "output suppression in silent mode" do

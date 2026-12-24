@@ -76,8 +76,7 @@ module Deadfinder
     # default and only `--fail-on-dead` turns findings into a non-zero exit.
     property fail_on_dead : Bool = false
     # Opt-in: verify that `#fragment` link targets actually exist in the linked
-    # document. Off by default because it needs the response body, which the
-    # status-only link check never reads.
+    # document. Explicit GET checks reuse their response for this pass.
     property check_anchors : Bool = false
     # HTTP method used for *link status checks* only; documents (the scan target
     # page, a sitemap) are always fetched with GET because their body is the
