@@ -514,9 +514,9 @@ module Deadfinder
     # followed, and the same `--retry` treatment a link check gets. Raises when
     # the last attempt still could not produce a response.
     def fetch_document(uri : URI, options : Options,
-                       headers : HTTP::Headers) : {HTTP::Client::Response, URI}
+                       headers : HTTP::Headers, *, sitemap : Bool = false) : {HTTP::Client::Response, URI}
       with_retries(uri.to_s, options) do |retry_pending|
-        HttpClient.fetch(uri, options, headers, HttpClient::MAX_REDIRECTS, retry_pending: retry_pending)
+        HttpClient.fetch(uri, options, headers, HttpClient::MAX_REDIRECTS, retry_pending: retry_pending, sitemap: sitemap)
       end
     end
 

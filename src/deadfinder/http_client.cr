@@ -560,13 +560,13 @@ module Deadfinder
     # against the address the user originally typed.
     def self.fetch(uri : URI, options : Options, headers : HTTP::Headers,
                    max_redirects : Int32 = 0,
-                   method : String = "GET", *, retry_pending : Bool = false) : {HTTP::Client::Response, URI}
+                   method : String = "GET", *, retry_pending : Bool = false, sitemap : Bool = false) : {HTTP::Client::Response, URI}
       current = uri
       current_headers = headers
       seen : Set(String)? = nil
       hops = 0
 
-      document = DocumentPolicy.new(retry_pending) if max_redirects > 0
+      document = DocumentPolicy.new(retry_pending, sitemap) if max_redirects > 0
       loop do
         response = request_once(current, options, current_headers, method, document || BodyPolicy::Keep)
         next_uri = document.try &.destination
@@ -591,11 +591,14 @@ module Deadfinder
     private class DocumentPolicy
       getter destination : URI?
 
-      def initialize(@retry_pending : Bool)
+      def initialize(@retry_pending : Bool, @sitemap : Bool)
       end
 
       def keep_body?(current : URI, response : HTTP::Client::Response) : Bool
         @destination = redirect_destination(current, response)
+        # Sitemaps only parse successful documents. Ordinary scan targets
+        # can contain links even on an error page.
+        return false if @sitemap && !response.status.success?
         return false if @retry_pending && HttpClient.transient_status?(response.status_code)
         @destination.nil?
       end
