@@ -1192,6 +1192,18 @@ describe Deadfinder::Runner do
       (args[:output]["http://anchor.test/"]? || [] of String).should be_empty
     end
 
+    it "splits UTF-8 paths, IDs and text directives without changing the request key" do
+      target = "http://utf8.test/"
+      WebMock.stub(:get, target).to_return(body: %(<a href="/文#한글:~:text=文">ok</a><a href="/文#없는">missing</a>))
+      WebMock.stub(:get, "http://utf8.test/%E6%96%87").to_return(body: %(<p id="한글">ok</p>), headers: {"Content-Type" => "text/html"})
+      options = default_test_options
+      options.check_anchors = true
+      args = make_runner_args
+      Deadfinder::Runner.new.run(target, options, **args)
+      args[:status_cache].should eq({"http://utf8.test/文" => 200})
+      args[:output][target].should eq ["http://utf8.test/文#없는"]
+    end
+
     it "reports a fragment with no matching id as dead" do
       WebMock.stub(:get, "http://anchor.test/")
         .to_return(body: %(<html><body><a href="/guide#nope">n</a></body></html>))

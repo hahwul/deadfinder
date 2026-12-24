@@ -544,9 +544,9 @@ module Deadfinder
     # A fragment is a client-side anchor and never reaches the server, so it is
     # dropped from the URL that is actually requested.
     private def request_url(url : String) : String
-      idx = url.index('#')
+      idx = url.byte_index('#')
       return url if idx.nil? || idx == 0
-      url[0, idx]
+      url.byte_slice(0, idx)
     end
 
     # `request_url`, spelled the way `generate_url` resolves a link to the same
@@ -850,11 +850,13 @@ module Deadfinder
     # client-side route of a hash-routed app (Docsify, hashbang SPAs), not an
     # element id, so it is left alone too.
     private def checkable_fragment(url : String) : String?
-      idx = url.index('#')
+      idx = url.byte_index('#')
       return nil if idx.nil?
 
-      raw = url[(idx + 1)..].partition(":~:")[0]
-      return nil if raw.empty?
+      start = idx + 1
+      finish = url.byte_index(":~:", start) || url.bytesize
+      return nil if start == finish
+      raw = url.byte_slice(start, finish - start)
 
       decoded = begin
         URI.decode(raw)
