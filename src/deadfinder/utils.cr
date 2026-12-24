@@ -17,23 +17,37 @@ module Deadfinder
   # tries to connect to `:80`, and `ftp://host/x` would be fetched as plain
   # HTTP — so callers report the reason and skip the target instead.
   def self.http_target_error(url : String) : String?
+    validate_target(url, explain: true)
+  end
+
+  # Bulk readers only need a verdict. Do not quote potentially huge lines
+  # or allocate error messages that would be discarded immediately.
+  def self.http_target?(url : String) : Bool
+    validate_target(url, explain: false).nil?
+  end
+
+  private def self.validate_target(url : String, *, explain : Bool) : String?
     trimmed = url.strip
     return "empty URL" if trimmed.empty?
 
     uri = begin
       URI.parse(trimmed)
     rescue ex
+      return "invalid URL" unless explain
       return "invalid URL #{url.inspect}: #{ex.message}"
     end
 
     scheme = uri.scheme
     if scheme.nil?
+      return "invalid URL" unless explain
       return "invalid URL #{url.inspect}: missing scheme, did you mean https://#{trimmed}?"
     end
     unless scheme == "http" || scheme == "https"
+      return "invalid URL" unless explain
       return "invalid URL #{url.inspect}: unsupported scheme #{scheme.inspect} (only http and https are supported)"
     end
     if uri.host.presence.nil?
+      return "invalid URL" unless explain
       return "invalid URL #{url.inspect}: missing host"
     end
 

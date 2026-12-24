@@ -186,7 +186,7 @@ module Deadfinder
       next if line.empty? || line.starts_with?('#')
 
       next unless seen.add?(line)
-      if http_target_error(line)
+      unless http_target?(line)
         # Invalid lines still count individually and must not fill the set.
         seen.delete(line)
         invalid += 1
@@ -349,7 +349,7 @@ module Deadfinder
       # line. It is no XML document, so it would otherwise be reported dead.
       # A minified XML document can be one very large line. Avoid parsing
       # that whole line as a URI and constructing a diagnostic for it.
-      if !body.empty? && !body.starts_with?('<') && body.each_line.all? { |line| line.blank? || http_target_error(line).nil? }
+      if !body.empty? && !body.starts_with?('<') && body.each_line.all? { |line| line.blank? || http_target?(line) }
         body.each_line do |line|
           collect_sitemap_url(collector, line, base, sitemap_url) unless line.blank?
           break if collector.truncated?
