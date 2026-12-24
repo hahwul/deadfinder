@@ -728,19 +728,22 @@ module Deadfinder
       # per fragment.
       pending = {} of String => Array(Tuple(String, String))
 
-      mutex.synchronize do
-        grouped.each do |request, linked_urls|
-          status = status_cache[request]?
-          next unless status && status >= 200 && status < 300
-          # A 2xx listed in `--dead-status` was already recorded dead by the
-          # link pass; checking its anchors would count the same link twice.
-          next if options.dead_status?(status)
-          linked_urls.each do |url|
-            fragment = checkable_fragment(url)
-            next unless fragment
-            (pending[request] ||= [] of Tuple(String, String)) << {url, fragment}
+      grouped.each do |request, linked_urls|
+        # A unique URL with no fragment needs neither a status lookup nor
+        # a document read. Only the cache lookup itself needs the lock.
+        next if linked_urls.size == 1 && linked_urls.first == request
+        status = mutex.synchronize { status_cache[request]? }
+        next unless status && status >= 200 && status < 300
+        # A 2xx listed in --dead-status was already recorded by the link pass.
+        next if options.dead_status?(status)
+
+        entries = [] of Tuple(String, String)
+        linked_urls.each do |url|
+          if fragment = checkable_fragment(url)
+            entries << {url, fragment}
           end
         end
+        pending[request] = entries unless entries.empty?
       end
 
       Deadfinder.each_concurrently(pending, options.concurrency) do |(request, entries)|
