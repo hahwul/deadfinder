@@ -6,25 +6,23 @@ require "lexbor"
 module Deadfinder
   # Keep a counter instead of preallocating a channel slot for every
   # requested permit. A negative balance counts blocked borrowers. Each
-  # release with a waiter hands over exactly one slot outside the mutex.
+  # release with a waiter hands over exactly one slot via the channel.
   class RequestPermits
     getter size : Int32
 
     def initialize(size : Int32)
       @size = Math.max(size, 1)
-      @available = @size
-      @mutex = Mutex.new
+      @available = Atomic(Int32).new(@size)
       @handoff = Channel(Nil).new
     end
 
     def acquire(&)
-      wait = @mutex.synchronize { (@available -= 1) < 0 }
-      @handoff.receive if wait
+      # Atomic arithmetic returns the balance before the change.
+      @handoff.receive if @available.sub(1) <= 0
       begin
         yield
       ensure
-        wake = @mutex.synchronize { (@available += 1) <= 0 }
-        @handoff.send(nil) if wake
+        @handoff.send(nil) if @available.add(1) < 0
       end
     end
   end

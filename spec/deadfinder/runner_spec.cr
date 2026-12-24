@@ -1069,6 +1069,29 @@ describe Deadfinder::RequestPermits do
     inflight.should eq 0
   end
 
+  it "hands permits to waiters after failing jobs under contention" do
+    permits = Deadfinder::RequestPermits.new(2)
+    active = 0
+    peak = 0
+    completed = 0
+    Deadfinder.each_concurrently((1..200).to_a, 20) do |i|
+      begin
+        permits.acquire do
+          active += 1
+          peak = Math.max(peak, active)
+          Fiber.yield
+          active -= 1
+          raise "retry" if i.even?
+          completed += 1
+        end
+      rescue
+      end
+    end
+    peak.should eq 2
+    completed.should eq 100
+    permits.acquire { permits.acquire { 42 } }.should eq 42
+  end
+
   it "uses a large configured limit without reserving one slot per permit" do
     permits = Deadfinder::RequestPermits.new(Int32::MAX)
     permits.acquire { permits.acquire { 42 } }.should eq 42
