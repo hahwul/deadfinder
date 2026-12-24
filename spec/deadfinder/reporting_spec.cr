@@ -317,6 +317,16 @@ describe "reporting" do
       json["coverage"]["summary"]["total_tested"].as_i.should eq 1
     end
 
+    it "isolates the merged histogram from both the scan and later reports" do
+      target = "http://gone.test"
+      counts = {"404" => 1}
+      Deadfinder.coverage_data[target] = Deadfinder::TargetCoverage.new(1, 1, counts)
+      Deadfinder.record_dead_target(target, 404, default_test_options)
+      Deadfinder.calculate_coverage.targets[target].status_counts.clear
+      counts.should eq({"404" => 1})
+      Deadfinder.calculate_coverage.targets[target].status_counts.should eq({"404" => 2})
+    end
+
     it "leaves the module-level coverage_data untouched" do
       Deadfinder.dead_targets["http://gone.test"] = "404"
       Deadfinder.calculate_coverage

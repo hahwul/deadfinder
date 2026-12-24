@@ -531,7 +531,7 @@ module Deadfinder
   end
 
   def self.calculate_coverage : CoverageResult
-    coverage_summary = {} of String => CoverageTarget
+    coverage_summary = Hash(String, CoverageTarget).new(initial_capacity: @@coverage_data.size)
     total_all_tested = 0
     total_all_dead = 0
     overall_status_counts = {} of String => Int32
@@ -539,7 +539,7 @@ module Deadfinder
     # A target that is itself dead is folded in as one tested-and-dead unit
     # under its own key. Without this a scan whose every target 404s reported
     # "0 tested" coverage even though every single thing it looked at failed.
-    merged = {} of String => TargetCoverage
+    merged = Hash(String, TargetCoverage).new(initial_capacity: @@coverage_data.size)
     @@coverage_data.each do |target, data|
       merged[target] = TargetCoverage.new(data.total, data.dead, data.status_counts.dup)
     end
@@ -561,7 +561,7 @@ module Deadfinder
         total_tested: total,
         dead_links: dead,
         coverage_percentage: coverage_percentage,
-        status_counts: status_counts.dup
+        status_counts: status_counts
       )
 
       total_all_tested += total
