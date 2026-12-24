@@ -94,6 +94,10 @@ module Deadfinder
     }
 
     ALL_SELECTORS = LINK_SELECTORS.merge(SRCSET_SELECTORS)
+    private LINK_TAGS     = ALL_SELECTORS.values.map(&.first).uniq.join(", ")
+    private BY_TAG        = ALL_SELECTORS.group_by do |_, (tag, _)|
+      Lexbor::Utils::TagConverter.string_to_id(tag)
+    end
 
     # Fragments that address the top of the document rather than an element.
     # `#` (empty) and `#top` are valid by definition (HTML spec, "scroll to the
@@ -532,7 +536,7 @@ module Deadfinder
     # links on pages that declare a document base resolve the way a browser
     # would instead of against the page URL.
     private def document_base(page : Lexbor::Parser, page_url : String) : String
-      page.css("base").each do |element|
+      page.css("base") do |element|
         href = element.attribute_by("href")
         next unless href
         return Deadfinder.generate_url(href, page_url) || page_url
@@ -604,18 +608,18 @@ module Deadfinder
     end
 
     private def extract_links(page : Lexbor::Parser) : Hash(String, Array(String))
-      links = {} of String => Array(String)
-      ALL_SELECTORS.each do |type, (tag, attr)|
-        urls = [] of String
-        page.css(tag).each do |element|
+      # Keep the original type order even when tags occur in another order.
+      links = ALL_SELECTORS.transform_values { [] of String }
+      page.css(LINK_TAGS) do |element|
+        BY_TAG[element.tag_id].each do |type, (_, attr)|
           next unless val = element.attribute_by(attr)
+          urls = links[type]
           if attr == "srcset"
             parse_srcset(val, urls)
           elsif !val.empty?
             urls << val
           end
         end
-        links[type] = urls
       end
       links
     end
@@ -802,7 +806,7 @@ module Deadfinder
       # Pre-HTML5 documents still address sections via `<a name="install">`,
       # which browsers honor as a fragment target to this day.
       { {"[id]", "id"}, {"a[name]", "name"} }.each do |(selector, attr)|
-        page.css(selector).each do |element|
+        page.css(selector) do |element|
           value = element.attribute_by(attr)
           ids << value if value && !value.empty?
         end
