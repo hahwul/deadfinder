@@ -256,12 +256,11 @@ module Deadfinder
     end
 
     def add(url : String) : Nil
-      return if @seen.includes?(url)
       if full?
-        @truncated = true
+        @truncated = true unless @seen.includes?(url)
         return
       end
-      @seen << url
+      return unless @seen.add?(url)
       @urls << url
     end
 
@@ -351,7 +350,10 @@ module Deadfinder
       # A minified XML document can be one very large line. Avoid parsing
       # that whole line as a URI and constructing a diagnostic for it.
       if !body.empty? && !body.starts_with?('<') && body.each_line.all? { |line| line.blank? || http_target_error(line).nil? }
-        body.each_line { |line| collect_sitemap_url(collector, line, base, sitemap_url) unless line.blank? }
+        body.each_line do |line|
+          collect_sitemap_url(collector, line, base, sitemap_url) unless line.blank?
+          break if collector.truncated?
+        end
         return
       end
 
@@ -384,13 +386,16 @@ module Deadfinder
       url_locs = doc.xpath_nodes("//*[local-name()='url']/*[local-name()='loc' and namespace-uri()=namespace-uri(..)]")
       url_locs.each do |node|
         collect_sitemap_url(collector, node.text, base, sitemap_url)
+        break if collector.truncated?
       end
 
       # Check for sitemap index (recursive sitemaps)
       sitemap_locs = [] of String
       doc.xpath_nodes("//*[local-name()='sitemap']/*[local-name()='loc' and namespace-uri()=namespace-uri(..)]").each do |node|
         text = node.text.strip
-        sitemap_locs << text unless text.empty?
+        next if text.empty?
+        sitemap_locs << text
+        break if collector.full?
       end
 
       # Tolerate malformed sitemaps that put <loc> at the top level (no <url>
@@ -403,6 +408,7 @@ module Deadfinder
         top_locs = doc.xpath_nodes("/*[local-name()='loc'] | /*/*[local-name()='loc' and namespace-uri()=namespace-uri(..)]")
         top_locs.each do |node|
           collect_sitemap_url(collector, node.text, base, sitemap_url)
+          break if collector.truncated?
         end
 
         # A 200 that is no sitemap at all (an HTML page, a soft 404) is the
