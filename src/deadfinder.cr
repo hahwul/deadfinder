@@ -185,7 +185,10 @@ module Deadfinder
       line = line.strip
       next if line.empty? || line.starts_with?('#')
 
+      next unless seen.add?(line)
       if http_target_error(line)
+        # Invalid lines still count individually and must not fill the set.
+        seen.delete(line)
         invalid += 1
         # Cap the per-line reports: a list of bare domains would otherwise
         # bury everything else under one error per line.
@@ -195,7 +198,6 @@ module Deadfinder
         next
       end
 
-      next unless seen.add?(line)
       targets << line
       break if limit > 0 && targets.size >= limit
     end
