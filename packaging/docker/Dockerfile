@@ -15,7 +15,10 @@ RUN --network=none --mount=type=cache,id=deadfinder-${TARGETARCH},target=/root/.
     crystal build src/cli_main.cr -o /build/deadfinder --release --static --no-debug && \
     strip --strip-unneeded /build/deadfinder
 
-FROM alpine:3.24
+FROM scratch AS binary
+COPY --from=builder /build/deadfinder /deadfinder
+
+FROM alpine:3.24 AS runtime
 
 LABEL org.opencontainers.image.title="DeadFinder"
 LABEL org.opencontainers.image.description="Find dead links (broken links)."
@@ -32,5 +35,5 @@ LABEL "com.github.actions.color"="red"
 ENV LC_ALL=C.UTF-8
 
 RUN apk add --no-cache ca-certificates
-COPY --from=builder /build/deadfinder /usr/local/bin/deadfinder
+COPY --from=binary /deadfinder /usr/local/bin/deadfinder
 CMD ["deadfinder"]
