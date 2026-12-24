@@ -14,18 +14,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arch: linux/amd64
+          - arch: amd64
             runner: ubuntu-latest
-          - arch: linux/arm64
+          - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
       - name: Setup Docker buildx
         uses: docker/setup-buildx-action@v4
-      - name: Prepare platform slug
-        id: platform
-        run: echo "slug=$(echo '${{ matrix.arch }}' | tr '/' '-')" >> "$GITHUB_OUTPUT"
       - name: Extract Docker metadata
         id: meta
         uses: docker/metadata-action@v6
@@ -39,6 +36,6 @@ jobs:
           push: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          platforms: ${{ matrix.arch }}
-          cache-from: type=gha,scope=build-${{ steps.platform.outputs.slug }}
-          cache-to: type=gha,mode=max,scope=build-${{ steps.platform.outputs.slug }}
+          platforms: linux/${{ matrix.arch }}
+          cache-from: type=gha,scope=ghcr-linux-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,ignore-error=true,scope=ghcr-linux-${{ matrix.arch }}

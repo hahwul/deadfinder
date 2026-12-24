@@ -61,7 +61,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=ghcr-linux-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=ghcr-linux-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,ignore-error=true,scope=ghcr-linux-${{ matrix.arch }}
           # push-by-digest only pushes the image manifest; provenance wraps it in
           # a manifest list, so the reported digest would point at a list that
           # was never pushed and the merge step fails with "not found".
