@@ -102,7 +102,7 @@ module Deadfinder
     }
 
     ALL_SELECTORS = LINK_SELECTORS.merge(SRCSET_SELECTORS)
-    private LINK_TAGS     = ALL_SELECTORS.values.map(&.first).uniq.join(", ")
+    private LINK_TAGS     = (ALL_SELECTORS.values.map(&.first).uniq << "base").join(", ")
     private BY_TAG        = ALL_SELECTORS.group_by do |_, (tag, _)|
       Lexbor::Utils::TagConverter.string_to_id(tag)
     end
@@ -284,7 +284,7 @@ module Deadfinder
       end
 
       page = Lexbor::Parser.new(response.body)
-      links = extract_links(page)
+      links, base_href = extract_links(page)
 
       filter_links(links, options.match, ignore: false)
       filter_links(links, options.ignore, ignore: true)
@@ -309,7 +309,7 @@ module Deadfinder
       # one, and otherwise against the URL the page was *finally* served from
       # (which differs from `target` whenever the request was redirected).
       final_url = final_uri.to_s
-      base_url = document_base(page, final_url)
+      base_url = base_href.try { |href| Deadfinder.generate_url(href, final_uri) } || final_url
 
       # Resolve all URLs and dedupe: distinct link nodes can resolve to the same
       # absolute URL, and each unique URL should be checked/recorded once per
@@ -612,18 +612,6 @@ module Deadfinder
       uri.to_s
     end
 
-    # Honors `<base href>` (the first one wins, per the HTML spec) so relative
-    # links on pages that declare a document base resolve the way a browser
-    # would instead of against the page URL.
-    private def document_base(page : Lexbor::Parser, page_url : String) : String
-      page.css("base") do |element|
-        href = element.attribute_by("href")
-        next unless href
-        return Deadfinder.generate_url(href, page_url) || page_url
-      end
-      page_url
-    end
-
     private def filter_links(links : Hash(String, Array(String)), pattern : String, *, ignore : Bool) : Nil
       return if pattern.empty?
       name = ignore ? "Ignore" : "Match"
@@ -640,11 +628,18 @@ module Deadfinder
       Deadfinder::Logger.error "Invalid #{ignore ? "ignore" : "match"} pattern: #{ex.message}"
     end
 
-    private def extract_links(page : Lexbor::Parser) : Hash(String, Array(String))
+    private def extract_links(page : Lexbor::Parser)
       # Keep the original type order even when tags occur in another order.
       links = ALL_SELECTORS.transform_values { [] of String }
+      base_href = nil
       page.css(LINK_TAGS) do |element|
-        BY_TAG[element.tag_id].each do |type, (_, attr)|
+        tag = element.tag_id
+        if tag == Lexbor::Lib::TagIdT::LXB_TAG_BASE
+          # The first href wins, including an empty value.
+          base_href ||= element.attribute_by("href")
+          next
+        end
+        BY_TAG[tag].each do |type, (_, attr)|
           next unless val = element.attribute_by(attr)
           urls = links[type]
           if attr == "srcset"
@@ -654,7 +649,7 @@ module Deadfinder
           end
         end
       end
-      links
+      {links, base_href}
     end
 
     # Expands a `srcset` attribute into its candidate URLs, following the HTML
