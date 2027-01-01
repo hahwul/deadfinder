@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080d0d">
+  <meta name="description" content="Filter links by URL, report redirects, or limit the number of pages scanned.">
+  <title>Filtering – DeadFinder</title>
+  <meta property="og:title" content="Filtering">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://deadfinder.hahwul.com/docs/usage/filtering/">
+  <meta property="og:description" content="Filter links by URL, report redirects, or limit the number of pages scanned.">
+  <meta property="og:image" content="https://deadfinder.hahwul.com/og-images/docs-usage-filtering.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Filtering">
+  <meta name="twitter:description" content="Filter links by URL, report redirects, or limit the number of pages scanned.">
+  <meta name="twitter:image" content="https://deadfinder.hahwul.com/og-images/docs-usage-filtering.png">
+  <link rel="canonical" href="https://deadfinder.hahwul.com/docs/usage/filtering/">
+  <link rel="icon" type="image/png" href="https://deadfinder.hahwul.com/icons/favicon-96x96.png" sizes="96x96">
+  <link rel="icon" type="image/svg+xml" href="https://deadfinder.hahwul.com/icons/favicon.svg">
+  <link rel="shortcut icon" href="https://deadfinder.hahwul.com/icons/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="https://deadfinder.hahwul.com/icons/apple-touch-icon.png">
+  <link rel="manifest" href="https://deadfinder.hahwul.com/icons/site.webmanifest">
+  <link rel="preload" href="https://deadfinder.hahwul.com/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="https://deadfinder.hahwul.com/css/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="wrap">
+      <a class="brand" href="https://deadfinder.hahwul.com/">
+        <img src="https://deadfinder.hahwul.com/images/deadfinder.webp" width="52" height="52" alt="">
+        DeadFinder
+      </a>
+      <nav aria-label="Primary">
+        <a href="https://deadfinder.hahwul.com/docs/" class="current">Documentation</a>
+        <a href="https://deadfinder.hahwul.com/docs/reference/cli-flags/">CLI Reference</a>
+        <a href="https://deadfinder.hahwul.com/docs/integration/github-action/">GitHub Action</a>
+      </nav>
+      <button class="search" data-search-trigger aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog">
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#search"/></svg>
+        <span>Search docs</span><kbd>⌘ K</kbd>
+      </button>
+      <a class="github" href="https://github.com/hahwul/deadfinder" aria-label="GitHub repository">
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#github"/></svg>
+        <span>GitHub</span>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#arrow-up-right"/></svg>
+      </a>
+      <button class="menu" aria-label="Open navigation" aria-haspopup="dialog">
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#menu"/></svg>
+      </button>
+    </div>
+  </header>
+  <dialog id="navigation" aria-label="Navigation">
+    <div class="dialog-heading">
+      <a href="https://deadfinder.hahwul.com/docs/">Documentation</a>
+      <form method="dialog"><button aria-label="Close navigation"><svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#x"/></svg></button></form>
+    </div>
+    <nav class="sidebar" aria-label="Documentation">
+  
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#getting-started"/></svg>
+        Getting Started
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/getting-started/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/getting-started/installation/">Installation</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/getting-started/quickstart/">Quick Start</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#usage"/></svg>
+        Usage
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/usage/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/subcommands/">Subcommands</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/output-formats/">Output Formats</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/filtering/" aria-current="page">Filtering</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#integration"/></svg>
+        Integration
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/integration/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/integration/github-action/">GitHub Action</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/integration/docker/">Docker</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#reference"/></svg>
+        Reference
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/reference/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/reference/cli-flags/">CLI Flags</a>
+      
+    </div>
+  
+</nav>
+    <a href="https://deadfinder.hahwul.com/about/">About DeadFinder</a>
+  </dialog>
+<div class="wrap docs">
+  <nav class="sidebar" aria-label="Documentation">
+  
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#getting-started"/></svg>
+        Getting Started
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/getting-started/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/getting-started/installation/">Installation</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/getting-started/quickstart/">Quick Start</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#usage"/></svg>
+        Usage
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/usage/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/subcommands/">Subcommands</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/output-formats/">Output Formats</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/usage/filtering/" aria-current="page">Filtering</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#integration"/></svg>
+        Integration
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/integration/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/integration/github-action/">GitHub Action</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/integration/docker/">Docker</a>
+      
+    </div>
+  
+    <div>
+      <h2>
+        <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#reference"/></svg>
+        Reference
+      </h2>
+      <a href="https://deadfinder.hahwul.com/docs/reference/">Overview</a>
+      
+        <a href="https://deadfinder.hahwul.com/docs/reference/cli-flags/">CLI Flags</a>
+      
+    </div>
+  
+</nav>
+  <main id="main" class="prose">
+    
+      <nav class="crumb" aria-label="Breadcrumb">
+        
+          <a href="https://deadfinder.hahwul.com/docs/usage/">Usage</a>
+          <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#chevron-right"/></svg>
+        
+        <span aria-current="page">Filtering</span>
+      </nav>
+    
+    <h1>Filtering</h1>
+    <p class="lead">Filter links by URL, report redirects, or limit the number of pages scanned.</p>
+    <details class="outline"><summary>On this page</summary><ul><li><a href="#m-matchpattern-and-i-ignorepattern">-m / --match=PATTERN and -i / --ignore=PATTERN</a></li><li><a href="#r-include30x">-r / --include30x</a></li><li><a href="#limitn">--limit=N</a></li><li><a href="#c-concurrencyn-and-t-timeoutn">-c / --concurrency=N and -t / --timeout=N</a></li></ul></details>
+    <h2 id="m-matchpattern-and-i-ignorepattern"><code>-m</code> / <code>--match=PATTERN</code> and <code>-i</code> / <code>--ignore=PATTERN</code></h2>
+<p><code>--match</code> keeps only discovered links that match the regular expression. <code>--ignore</code> skips links that match it. When both flags are set, DeadFinder applies <code>--match</code> first.</p>
+<p>To guard against regular expression denial of service (ReDoS), DeadFinder limits patterns to 1,024 characters and rejects nested quantifiers such as <code>(a+)+</code>. If checking a URL hits the regex engine's match limit, DeadFinder skips that URL and logs the problem once per page.</p>
+<div class="code-block">
+  
+    <pre><code class="language-bash"><span class="hljs-comment"># Only check internal links</span>
+deadfinder sitemap https://www.example.com/sitemap.xml <span class="hljs-string">\
+</span>  --match<span class="hljs-operator">=</span><span class="hljs-string">&#39;^https://(www\.)?example\.com/&#39;</span>
+
+<span class="hljs-comment"># Skip media files</span>
+deadfinder url https://www.example.com <span class="hljs-string">\
+</span>  --ignore<span class="hljs-operator">=</span><span class="hljs-string">&#39;\.(png|jpg|gif|webp|mp4)$&#39;</span>
+</code></pre>
+  
+</div>
+<h2 id="r-include30x"><code>-r</code> / <code>--include30x</code></h2>
+<p>When checking a link, DeadFinder uses the redirect status without following it. It treats 3xx responses as healthy by default. Use <code>--include30x</code> to report them as broken links.</p>
+<div class="code-block">
+  
+    <pre><code class="language-bash">deadfinder url https://www.example.com --include30x
+</code></pre>
+  
+</div>
+<h2 id="limitn"><code>--limit=N</code></h2>
+<p>Limit how many input URLs DeadFinder scans from a file, standard input, or sitemap. It still checks all eligible links on each selected page.</p>
+<div class="code-block">
+  
+    <pre><code class="language-bash">deadfinder sitemap https://www.example.com/sitemap.xml --limit<span class="hljs-operator">=</span><span class="hljs-number">50</span>
+</code></pre>
+  
+</div>
+<h2 id="c-concurrencyn-and-t-timeoutn"><code>-c</code> / <code>--concurrency=N</code> and <code>-t</code> / <code>--timeout=N</code></h2>
+<ul>
+<li><code>--concurrency=50</code> limits the total number of HTTP requests in progress at once. Lower it if a server rate-limits your scans.</li>
+<li><code>--timeout=10</code> sets the connection and read timeouts in seconds.</li>
+</ul>
+
+    
+  </main>
+  
+    <nav class="toc" aria-label="On this page">
+      <strong>On this page</strong>
+      <ul><li><a href="#m-matchpattern-and-i-ignorepattern">-m / --match=PATTERN and -i / --ignore=PATTERN</a></li><li><a href="#r-include30x">-r / --include30x</a></li><li><a href="#limitn">--limit=N</a></li><li><a href="#c-concurrencyn-and-t-timeoutn">-c / --concurrency=N and -t / --timeout=N</a></li></ul>
+    </nav>
+  
+</div>
+  <footer class="wrap">
+    <a href="https://deadfinder.hahwul.com/about/">About DeadFinder</a>
+    <a href="https://github.com/hahwul/deadfinder/releases">Releases</a>
+    <a href="https://github.com/hahwul/hwaro">Powered by Hwaro</a>
+  </footer>
+  <template id="copy-button">
+    <button class="copy" aria-label="Copy code" title="Copy code">
+      <svg aria-hidden="true"><use href="https://deadfinder.hahwul.com/icons/ui.svg#copy"/></svg>
+    </button>
+  </template>
+  <div class="feedback" role="status"></div>
+  <script src="https://deadfinder.hahwul.com/js/site.js" defer></script>
+  <script src="https://deadfinder.hahwul.com/js/search.js" data-index="https://deadfinder.hahwul.com/search.json" defer></script>
+</body>
+</html>
