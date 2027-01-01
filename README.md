@@ -76,7 +76,7 @@ sudo apt install crystal cmake
 ```bash
 shards install
 crystal build src/cli_main.cr -o deadfinder --release
-# or: just build
+# or: ruto build
 ```
 
 ## Using In

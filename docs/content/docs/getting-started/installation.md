@@ -93,10 +93,10 @@ shards install
 crystal build src/cli_main.cr -o deadfinder --release --no-debug
 ```
 
-If you use `just`, run these recipes from the repository root. [justfile](https://github.com/hahwul/deadfinder/blob/main/justfile)
+With [Ruto](https://github.com/hahwul/ruto), run these [tasks](https://github.com/hahwul/deadfinder/blob/main/Rutofile) from the repository root.
 
 ```bash
-just build        # release binary
-just build-debug  # fast debug build
-just test         # run specs
+ruto build        # release binary
+ruto build-debug  # fast debug build
+ruto test         # run specs
 ```

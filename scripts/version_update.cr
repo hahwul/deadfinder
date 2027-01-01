@@ -4,7 +4,7 @@ require "yaml"
 #
 #   crystal run scripts/version_update.cr -- 2.1.0
 #
-# or via `just version-update 2.1.0`.
+# or via `ruto version-update -- 2.1.0`.
 #
 # Files that don't exist yet are skipped silently so the script works
 # on branches that haven't landed the snap/aur packaging.
