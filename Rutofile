@@ -1,45 +1,42 @@
-default:
-    @just --list
-
 # Install shard dependencies
-deps:
+deps [shards]:
     shards install
 
 # Build a release binary at ./deadfinder
-build:
+build [shards, crystal]:
     shards install
     crystal build src/cli_main.cr -o deadfinder --release --no-debug
 
 # Build a debug binary at ./deadfinder (fast compile)
-build-debug:
+build-debug [shards, crystal]:
     shards install
     crystal build src/cli_main.cr -o deadfinder
 
 # Run unit specs
-test:
+test [crystal]:
     crystal spec
 
 # Run cross-implementation compat harness (requires built binary)
-compat: build
+compat [ruby]: build
     BIN=./deadfinder ruby spec/compat/run.rb
 
 # Format sources
-fix:
+fix [crystal]:
     crystal tool format src spec
 
 # Check formatting without modifying
-check-format:
+check-format [crystal]:
     crystal tool format --check src spec
 
-# Verify version consistency across shard.yml and src/deadfinder/version.cr
-alias vc := version-check
-version-check:
+# @alias vc
+# Check version consistency across shard.yml and src/deadfinder/version.cr.
+version-check [crystal]:
     crystal run scripts/version_check.cr
 
-# Update version in all tracked files
-alias vu := version-update
-version-update VERSION:
-    crystal run scripts/version_update.cr -- {{VERSION}}
+# @alias vu
+# Update all tracked versions with ruto vu -- X.Y.Z.
+version-update [crystal]:
+    crystal run scripts/version_update.cr -- "${1:?Usage: ruto version-update -- VERSION}"
 
 # Clean build artifacts and dependencies
 clean:
